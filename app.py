@@ -15,7 +15,7 @@ import streamlit as st
 from streamlit_sortables import sort_items
 
 from core import records
-from core.classify import classify, select_examples
+from core.classify import classify
 from core.config import all_sections, load_config, tiers_for
 from core.fno import FnoMatcher, parse_aliases_csv, parse_fno_csv
 from core.models import UNCATEGORIZED, Item
@@ -60,12 +60,10 @@ except StoreError as exc:
     st.error(f"Cannot reach the GitHub data branch: {exc}")
     st.stop()
 
-MODEL = secret("GEMINI_MODEL", CFG["gemini"]["model"])
-API_KEY = secret("GEMINI_API_KEY")
 
 # ---------------------------------------------------------------- state
 ss = st.session_state
-ss.setdefault("items", [])          # list[Item]
+ss.setdefault("rundown_items", [])  # list[Item]; not "items" – that name is a SessionState method
 ss.setdefault("shas", {})           # path -> last-seen sha
 ss.setdefault("ver", 0)             # bump to reset editors after outside changes
 ss.setdefault("messages", [])
@@ -120,7 +118,7 @@ with st.sidebar:
     user = st.selectbox("Prepared by", CFG["app"]["users"], key="user")
     day = st.date_input("Rundown date", value=datetime.now(TZ).date(), format="DD/MM/YYYY")
     if ss.get("day") != day:
-        ss.day, ss.items, ss.messages, ss.conflict = day, [], [], None
+        ss.day, ss["rundown_items"], ss.messages, ss.conflict = day, [], [], None
         ss.pop("draft_meta", None)
         ss.pop("quarter_loaded", None)
         bump()
@@ -138,7 +136,7 @@ with st.sidebar:
         state = "finalised" if meta.get("finalised") else "draft"
         st.caption(f"Saved {state}: {meta['saved_by']}, {meta['saved_at'][11:16]} IST, {len(meta['items'])} items")
         if st.button("Load saved version"):
-            ss.items = [Item.from_dict(it.to_dict()) for it in meta["items"]]
+            ss["rundown_items"] = [Item.from_dict(it.to_dict()) for it in meta["items"]]
             if meta.get("quarter_label"):
                 ss.quarter_loaded = meta["quarter_label"]
             bump()
@@ -149,8 +147,8 @@ with st.sidebar:
         ss.pop("draft_meta", None)
         st.rerun()
 
-    if st.button("Save draft to GitHub", type="primary", disabled=not ss.items):
-        body = records.dump_draft(ss.items, day, user, datetime.now(TZ), quarter)
+    if st.button("Save draft to GitHub", type="primary", disabled=not ss["rundown_items"]):
+        body = records.dump_draft(ss["rundown_items"], day, user, datetime.now(TZ), quarter)
         try:
             write(dpath, body, f"Draft {day} by {user}")
             ss.draft_meta = records.load_draft(body)
@@ -174,21 +172,19 @@ with st.sidebar:
         st.warning("Local mode: GITHUB_TOKEN not set, nothing is saved to GitHub.")
     if not FNO_SYMBOLS:
         st.warning("F&O list missing (Admin tab). QUA cannot be assigned without it.")
-    if not API_KEY:
-        st.warning("GEMINI_API_KEY missing: categorising is off.")
+    if not HISTORY:
+        st.warning("No past rundowns imported (Admin tab): headlines cannot be categorised yet.")
 
-items: list[Item] = ss.items
+items: list[Item] = ss["rundown_items"]
 
 
 # ---------------------------------------------------------------- helpers
 def run_classify(targets: list[Item]):
     if not targets:
         return
-    examples = select_examples(HISTORY, int(CFG["gemini"]["few_shot_per_section"]), SECTIONS)
-    with st.spinner(f"Categorising {len(targets)} headlines with {MODEL}…"):
-        errors = classify(targets, CFG, API_KEY, MODEL, examples)
+    errors = classify(targets, CFG, HISTORY, fno_loaded=bool(FNO_SYMBOLS))
     for e in errors:
-        ss.messages.append(("error", f"Categorising failed – items left UNCATEGORIZED. {e}"))
+        ss.messages.append(("error", e))
 
 
 def reset_order():
@@ -309,13 +305,13 @@ with t_review:
         st.caption("A headline moved to another section goes to the end of that section on the Order tab.")
 
         c1, c2 = st.columns(2)
-        todo = [it for it in items if it.headline and (it.section == UNCATEGORIZED or "llm_error" in it.flags)]
-        if c1.button(f"Categorise {len(todo)} uncategorised", disabled=not todo or not API_KEY):
+        todo = [it for it in items if it.headline and it.section == UNCATEGORIZED]
+        if c1.button(f"Categorise {len(todo)} uncategorised", disabled=not todo):
             run_classify(todo)
             reset_order()
             bump()
             st.rerun()
-        if c2.button("Re-categorise everything (overwrites your edits)", disabled=not API_KEY):
+        if c2.button("Re-categorise everything (overwrites your edits)"):
             run_classify([it for it in items if it.headline])
             reset_order()
             bump()
@@ -403,7 +399,7 @@ with t_export:
 
 with t_admin:
     st.write(f"Storage: {'GitHub ' + secret('GITHUB_REPO') + ' @ ' + secret('DATA_BRANCH', CFG['storage']['data_branch']) if ON_GITHUB else 'local folder'}")
-    st.write(f"Model: `{MODEL}` · history rows: {len(HISTORY)} · F&O symbols: {len(FNO_SYMBOLS)} · aliases: {len(ALIASES)}")
+    st.write(f"Classifier trained on {len(HISTORY)} past headlines · history rows: {len(HISTORY)} · F&O symbols: {len(FNO_SYMBOLS)} · aliases: {len(ALIASES)}")
     if st.button("Reload reference data"):
         ss.ref_key += 1
         st.rerun()
