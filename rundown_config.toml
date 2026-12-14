@@ -14,13 +14,10 @@ recent_days_for_repeat_check = 3
 data_branch = "data"
 data_dir = "data"
 
-[gemini]
-# Overridden by the GEMINI_MODEL secret if set. Check the current model list
-# in Google AI Studio before relying on this default.
-model = "gemini-3.8-flash"
-few_shot_per_section = 8
-batch_size = 40
-timeout_seconds = 60
+[classifier]
+# Sections are learned from data/history.csv (your past rundowns).
+# Below this probability a headline gets the "low_confidence" flag.
+low_confidence = 0.6
 
 [sections]
 order = ["ECO", "INT", "IND", "QUA"]
@@ -30,12 +27,6 @@ ECO = "ECONOMY & CURRENT AFFAIRS"
 INT = "INTERNATIONAL"
 IND = "INDUSTRY & COMPANY SPECIFIC"
 QUA = "QUARTERLY RESULTS"
-
-[sections.descriptions]
-ECO = "Indian economy, government policy, budget, trade deals and diplomacy, macro data, system-wide RBI policy and liquidity, government infrastructure approvals, state-level economic news."
-INT = "Global geopolitics, foreign economies and central banks, global commodities, and foreign companies (including their results) unless the story is mainly about their Indian business."
-IND = "Indian listed or unlisted companies and sectors: regulators acting on markets or entities (SEBI, exchanges, entity-specific RBI actions), orders, capex, M&A, stake sales, fundraising, pharma approvals, management changes, disputes. Results of companies that are not in the NSE F&O segment also go here."
-QUA = "Quarterly results and results-day reactions (profit, revenue, margins, guidance, results-driven stock moves) of Indian companies traded in the NSE F&O segment only."
 
 # Tiers set the standard order inside each section (first = top).
 # For QUA the tiers are sector blocks.
@@ -142,3 +133,38 @@ revenue = 1
 
 [collector.scoring]
 fno_bonus = 3
+
+# Keywords that put a headline into a tier (order block). Most hits wins; ties
+# go to the tier listed first in [tiers]. Words in CAPITALS match only in capitals.
+[tier_keywords.ECO]
+trade_diplomacy = ["trade", "trade deal", "FTA", "tariff", "tariffs", "pact", "bilateral", "PM Modi", "Goyal", "talks", "ties", "visit", "summit", "treaty", "MEA", "defence", "sanctions"]
+policy_budget = ["Budget", "Cabinet", "scheme", "GST", "tax", "policy", "Centre", "Govt", "Government", "ministry", "PLI", "LTCG", "STT", "approves", "clears", "Sitharaman", "pre-Budget"]
+macro_data = ["GDP", "inflation", "CPI", "WPI", "IIP", "PMI", "exports", "imports", "deficit", "unemployment", "growth", "output", "collections", "balance of payments", "current account", "services activity", "manufacturing"]
+rbi_liquidity = ["RBI", "rupee", "forex", "liquidity", "bond yield", "dollar sales", "rate hike", "repo", "MPC", "reserves", "swaps", "Malhotra"]
+state_sector = ["Bengal", "Tamil Nadu", "Karnataka", "Maharashtra", "Gujarat", "Delhi", "Andhra", "Telangana", "Kerala", "Uttar Pradesh", "Bihar", "Rajasthan", "Odisha", "Punjab"]
+
+[tier_keywords.INT]
+geopolitics = ["Iran", "Tehran", "Israel", "Russia", "Russian", "Ukraine", "Ukrainian", "Putin", "Zelenskiy", "Zelenskyy", "Kremlin", "Trump", "Xi", "China", "Houthi", "Houthis", "Hormuz", "war", "strike", "strikes", "missile", "missiles", "sanctions", "peace", "Kyiv", "Kim", "North Korea", "attack", "ceasefire", "summit", "midterm", "midterms"]
+energy_commodities = ["crude", "oil", "Brent", "LNG", "gas", "OPEC", "gold", "copper", "inventories", "EIA", "IEA", "refinery", "refineries"]
+global_macro = ["Fed", "ECB", "BOJ", "BoE", "rates", "rate hike", "inflation", "CPI", "jobless", "jobs", "payrolls", "GDP", "PMI", "ADP", "yields", "Treasury", "Nikkei", "KOSPI", "Wall Street", "producer prices", "trade deficit"]
+corporates = ["Nvidia", "Apple", "Microsoft", "Google", "Meta", "Amazon", "Tesla", "SpaceX", "OpenAI", "Anthropic", "Intel", "AMD", "IBM", "Boeing", "Samsung", "Oracle", "Disney", "earnings", "shares", "IPO", "layoffs", "revenue", "profit", "acquires"]
+
+[tier_keywords.IND]
+regulators_markets = ["SEBI", "RBI", "NSE", "BSE", "IRDAI", "MSCI", "NCDEX", "MCX", "CAS", "FPI", "FPIs", "FII", "market cap", "exchange", "Nifty", "index"]
+large_group_psu = ["Tata", "Tata Sons", "Reliance", "Adani", "Jio", "Mahindra", "Birla", "Vedanta", "JSW", "Bajaj", "Godrej", "ONGC", "NTPC", "Coal India", "SAIL", "BHEL", "HAL", "BEL", "Power Grid", "LIC", "SBI", "Indian Oil", "BPCL", "HPCL", "GAIL", "NHPC", "PSU", "OFS"]
+orders_capex = ["order", "orders", "contract", "bags", "wins", "capex", "invest", "invests", "investment", "plant", "capacity", "project", "commissions", "expansion", "MoU", "PPA", "power purchase"]
+mna_stake = ["acquire", "acquires", "acquisition", "stake", "merger", "merge", "JV", "joint venture", "buy", "buys", "sell", "sale", "demerger", "takeover", "block deal"]
+fundraising = ["NCD", "NCDs", "QIP", "bonds", "raise", "raises", "fundraise", "fund raise", "rights issue", "preferential", "IPO", "DRHP", "notes", "MTN", "Tier II", "Tier 2", "allots", "buyback"]
+pharma = ["USFDA", "FDA", "drug", "pharma", "Pharma", "biosimilar", "generic", "EIR", "warning letter", "tablets", "injection", "Lupin", "Cipla", "Zydus", "Sun Pharma", "Aurobindo", "Glenmark", "Biocon", "Dr Reddy", "Alkem"]
+
+[tier_keywords.QUA]
+banks_financials = ["Bank", "Finance", "Financial", "Finserv", "NII", "NIM", "AMC", "Life", "Insurance", "loan", "loans", "AUM", "credit", "Capital", "LIC", "Wealth", "CAMS", "Angel One", "Motilal", "MCX", "BSE"]
+it_services = ["Infosys", "TCS", "Wipro", "HCLTech", "Tech Mahindra", "Persistent", "Mphasis", "Coforge", "LTIMindtree", "LTTS", "deal wins", "IT"]
+auto = ["Maruti", "Bajaj Auto", "Tata Motors", "Mahindra & Mahindra", "Hero", "TVS", "Eicher", "Ashok Leyland", "Motherson", "Uno Minda", "Bharat Forge", "Apollo Tyres", "MRF", "tyres", "volumes", "Tube Investments"]
+energy_power = ["ONGC", "BPCL", "HPCL", "IOC", "Indian Oil", "GAIL", "Petronet", "NTPC", "Tata Power", "NHPC", "Adani Green", "Adani Power", "Torrent Power", "Suzlon", "Waaree", "Premier Energies", "IEX", "Coal India", "refiner", "power", "solar", "renewable"]
+metals_mining = ["Tata Steel", "JSW Steel", "SAIL", "Hindalco", "Vedanta", "Hindustan Zinc", "Hindustan Copper", "NALCO", "NMDC", "steel", "aluminium", "metal", "copper", "zinc"]
+fmcg_consumer = ["HUL", "ITC", "Nestle", "Britannia", "Dabur", "Marico", "Godrej Consumer", "Tata Consumer", "Asian Paints", "Pidilite", "Titan", "Trent", "Jubilant", "United Spirits", "United Breweries", "Radico", "Nykaa", "Kalyan", "Lenskart", "Eternal", "Avenue Supermarts", "Vishal Mega Mart", "Blue Star", "Voltas", "Havells", "Patanjali", "FMCG", "volume growth"]
+pharma_health = ["Pharma", "Lupin", "Cipla", "Sun Pharma", "Zydus", "Dr Reddy", "Aurobindo", "Biocon", "Glenmark", "Laurus", "Alkem", "Apollo Hospitals", "Max Healthcare", "Fortis", "Divi"]
+capital_goods_infra = ["L&T", "Larsen", "BHEL", "BEL", "Bharat Electronics", "HAL", "Siemens", "ABB", "Cummins", "KEI", "Polycab", "Solar Industries", "Titagarh", "RVNL", "IRFC", "NBCC", "CONCOR", "GMR", "Adani Ports", "UltraTech", "Ambuja", "Grasim", "Astral", "cement", "order book", "defence"]
+telecom_media = ["Bharti Airtel", "Airtel", "Indus Towers", "Vodafone Idea", "Jio", "ARPU", "Tata Communications", "Zee", "telecom"]
+realty = ["DLF", "Godrej Properties", "Lodha", "Prestige", "Oberoi", "Phoenix", "Max Estates", "pre-sales", "realty"]
