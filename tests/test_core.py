@@ -3,10 +3,9 @@ from datetime import date
 import pytest
 
 from conftest import FakeResp
-from core import classify as classify_mod
-from core.classify import classify, rule_section, select_examples
+from core.classify import classify, rule_section
 from core.cleaning import canonical_url, near_duplicates, strip_suffix, suffix_pattern
-from core.gemini import GeminiError
+from core.learned import SectionModel
 from core.models import UNCATEGORIZED, Item
 from core.ordering import apply_positions, standard_order
 from core.quarter import quarter_label
@@ -124,40 +123,65 @@ def test_rules(cfg, matcher):
     assert rule_section(c, cfg) is None
 
 
-def test_classify_with_model_and_rules(cfg, matcher, monkeypatch):
+HISTORY = [
+    {"section": "ECO", "clean_headline": "India, Canada begin sixth round of trade talks"},
+    {"section": "ECO", "clean_headline": "India, US close to finalising trade deal talks"},
+    {"section": "ECO", "clean_headline": "India's GDP growth beats RBI forecast in June quarter"},
+    {"section": "INT", "clean_headline": "Trump weighs new strikes on Iran"},
+    {"section": "INT", "clean_headline": "Russia says Ukraine resumes attacks on oil refineries"},
+    {"section": "IND", "clean_headline": "Tata Power clears pumped storage project"},
+    {"section": "IND", "clean_headline": "L&T wins multiple orders worth up to 2,500 crore"},
+    {"section": "QUA", "clean_headline": "ONGC Net profit falls 9% sequentially, misses estimates"},
+    {"section": "QUA", "clean_headline": "Titan Net profit zooms 56%, beats estimates"},
+]
+
+
+def test_section_model_learns_from_history(cfg):
+    m = SectionModel(HISTORY, ["ECO", "INT", "IND", "QUA"])
+    assert m.trained
+    sec, p = m.predict("India, UK trade talks resume")
+    assert sec == "ECO" and 0 < p <= 1
+    assert m.predict("Iran warns US over new strikes")[0] == "INT"
+    assert not SectionModel([], ["ECO", "INT"]).trained
+
+
+def test_classify_with_model_and_rules(cfg, matcher):
     its = _items(matcher, ["India, US wrap up trade talks", "ONGC Net profit jumps 112%",
-                           "Cupid Q2 profit jumps 133%", "SEBI eases InvIT norms"])
-
-    def fake(prompt, schema, *a, **k):
-        assert "Examples from past rundowns" in prompt
-        return [{"id": its[0].id, "section": "ECO", "tier": "trade_diplomacy", "confidence": 0.9},
-                {"id": its[1].id, "section": "QUA", "tier": "energy_power", "confidence": 0.9},
-                {"id": its[2].id, "section": "QUA", "tier": "fmcg_consumer", "confidence": 0.8},
-                {"id": its[3].id, "section": "ECO", "tier": "policy_budget", "confidence": 0.5}]
-    monkeypatch.setattr(classify_mod, "generate_json", fake)
-    assert classify(its, cfg, "key", "m", [("x", "ECO")]) == []
+                           "Cupid Q2 profit jumps 133%, beats estimates", "SEBI eases InvIT norms"])
+    assert classify(its, cfg, HISTORY) == []
     assert [i.section for i in its] == ["ECO", "QUA", "IND", "IND"]
-    assert its[1].tier == "energy_power"
+    assert its[0].tier == "trade_diplomacy" and its[0].suggested_section == "ECO"
+    assert its[1].tier == "energy_power"              # sector keyword
     assert "results_not_fno" in its[2].flags          # non-F&O results kept out of QUA
-    assert its[3].tier == "regulators_markets" and "rule_override" in its[3].flags
-    assert its[0].suggested_section == "ECO"
+    assert its[3].tier == "regulators_markets"
 
 
-def test_classify_failure_is_explicit(cfg, matcher, monkeypatch):
+def test_qua_kept_but_flagged_without_fno_list(cfg, matcher):
+    its = _items(matcher, ["Cupid Q2 profit jumps 133%, beats estimates"])
+    classify(its, cfg, HISTORY, fno_loaded=False)
+    assert its[0].section == "QUA" and "fno_unverified" in its[0].flags
+
+
+def test_no_history_is_explicit(cfg, matcher):
     its = _items(matcher, ["India, US wrap up trade talks"])
-
-    def boom(*a, **k):
-        raise GeminiError("Gemini model 'x' failed: HTTP 404")
-    monkeypatch.setattr(classify_mod, "generate_json", boom)
-    errors = classify(its, cfg, "key", "x", [])
-    assert errors and "404" in errors[0]
-    assert its[0].section == UNCATEGORIZED and "llm_error" in its[0].flags   # not ECO
+    errors = classify(its, cfg, [])
+    assert errors and "Import" in errors[0]
+    assert its[0].section == UNCATEGORIZED and "no_model" in its[0].flags   # not ECO
 
 
-def test_select_examples(cfg):
-    rows = [{"date": f"2026-11-{d:02d}", "section": "ECO", "clean_headline": f"h{d}"} for d in range(1, 20)]
-    ex = select_examples(rows, 3, ["ECO", "INT"])
-    assert [h for h, _ in ex] == ["h19", "h18", "h17"]
+@pytest.mark.parametrize("headline,section,tier", [
+    ("Cabinet approves VGF plan for grid-scale energy storage", "ECO", "policy_budget"),
+    ("October wholesale inflation rises to 12.29%", "ECO", "macro_data"),
+    ("Brent crude crosses $96 a barrel", "INT", "energy_commodities"),
+    ("Fed raises rates, sees more hikes coming", "INT", "global_macro"),
+    ("AU Small Finance Bank raises 6,000 crore through QIP", "IND", "fundraising"),
+    ("Lupin gets USFDA nod for generic drug", "IND", "pharma"),
+    ("Wipro Net profit falls 1.4%", "QUA", "it_services"),
+    ("Some unrelated headline", "IND", "other"),
+])
+def test_tier_keywords(cfg, headline, section, tier):
+    from core.tiers import assign_tier
+    assert assign_tier(headline, section, cfg) == tier
 
 
 # ---------- ordering, render, validate
