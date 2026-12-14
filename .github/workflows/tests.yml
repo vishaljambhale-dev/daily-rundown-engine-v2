@@ -1,8 +1,7 @@
 name: Tests
 
+# Manual only: Actions -> Tests -> Run workflow. Commits do not trigger it.
 on:
-  push:
-    branches-ignore: [data]
   workflow_dispatch: {}
 
 jobs:
