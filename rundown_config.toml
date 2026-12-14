@@ -1,0 +1,144 @@
+# Daily Rundown Engine – settings you can change without touching code.
+# Secrets (tokens, API keys) never go here; they live in Streamlit secrets.
+
+[app]
+timezone = "Asia/Kolkata"
+# People who can prepare the rundown. Shown in the "Prepared by" picker.
+users = ["Vishal Jambhale", "Vedang Pujari"]
+# Days of sent history checked for re-used links.
+recent_days_for_repeat_check = 3
+
+[storage]
+# App-written data (drafts, history, review log, candidates) lives on this
+# branch of the same repo, so data commits never redeploy the app.
+data_branch = "data"
+data_dir = "data"
+
+[gemini]
+# Overridden by the GEMINI_MODEL secret if set. Check the current model list
+# in Google AI Studio before relying on this default.
+model = "gemini-3.8-flash"
+few_shot_per_section = 8
+batch_size = 40
+timeout_seconds = 60
+
+[sections]
+order = ["ECO", "INT", "IND", "QUA"]
+
+[sections.headings]
+ECO = "ECONOMY & CURRENT AFFAIRS"
+INT = "INTERNATIONAL"
+IND = "INDUSTRY & COMPANY SPECIFIC"
+QUA = "QUARTERLY RESULTS"
+
+[sections.descriptions]
+ECO = "Indian economy, government policy, budget, trade deals and diplomacy, macro data, system-wide RBI policy and liquidity, government infrastructure approvals, state-level economic news."
+INT = "Global geopolitics, foreign economies and central banks, global commodities, and foreign companies (including their results) unless the story is mainly about their Indian business."
+IND = "Indian listed or unlisted companies and sectors: regulators acting on markets or entities (SEBI, exchanges, entity-specific RBI actions), orders, capex, M&A, stake sales, fundraising, pharma approvals, management changes, disputes. Results of companies that are not in the NSE F&O segment also go here."
+QUA = "Quarterly results and results-day reactions (profit, revenue, margins, guidance, results-driven stock moves) of Indian companies traded in the NSE F&O segment only."
+
+# Tiers set the standard order inside each section (first = top).
+# For QUA the tiers are sector blocks.
+[tiers]
+ECO = ["trade_diplomacy", "policy_budget", "macro_data", "rbi_liquidity", "state_sector", "other"]
+INT = ["geopolitics", "energy_commodities", "global_macro", "corporates", "other"]
+IND = ["regulators_markets", "large_group_psu", "orders_capex", "mna_stake", "fundraising", "pharma", "other"]
+QUA = ["banks_financials", "it_services", "auto", "energy_power", "metals_mining", "fmcg_consumer", "pharma_health", "capital_goods_infra", "telecom_media", "realty", "other"]
+
+[quarter]
+# How the year in "QUARTERLY RESULTS - Q2 2026" is chosen.
+# "quarter_end": calendar year in which the reported quarter ended
+#                (Jan–Mar 2027 results season -> Q3 2026).
+# "fy_start":    calendar year in which the Indian financial year began
+#                (Apr–Jun 2027 results season -> Q4 2026).
+year_style = "quarter_end"
+
+[render]
+heading_colon = true
+
+[cleaning]
+near_duplicate_threshold = 0.82
+# Trailing publisher tags removed from headlines (case-insensitive),
+# whether written " - X", " | X" or "- X".
+publisher_suffixes = [
+  "Moneycontrol.com", "Moneycontrol", "Market News & Analysis",
+  "The Economic Times", "Economic Times", "ET Now", "ETMarkets",
+  "Business Standard", "Mint", "Livemint", "Financial Express",
+  "The Financial Express", "CNBC TV18", "CNBC-TV18", "CNBCTV18",
+  "NDTV Profit", "Reuters", "Bloomberg", "WSJ", "The Wall Street Journal",
+  "ScanX", "ScanX Trade", "Business Today", "The Hindu BusinessLine",
+  "Hindustan Times", "Times of India", "Zee Business",
+]
+
+[rules]
+# Headlines containing these (whole word) go straight to IND / regulators_markets.
+ind_regulator_terms = ["SEBI", "IRDAI", "NSE", "BSE", "MSCI"]
+# Words that mark a results story. Results + F&O match -> QUA.
+results_terms = [
+  "Q1", "Q2", "Q3", "Q4", "quarterly", "results", "net profit", "profit",
+  "PAT", "EBITDA", "revenue", "net loss", "NII", "beats estimates",
+  "misses estimates", "margin", "margins", "earnings",
+]
+
+[collector]
+lookback_hours = 26
+monday_lookback_hours = 74
+# Publisher RSS feeds: add verified feed URLs here, e.g.
+# { name = "Example", url = "https://example.com/rss" }
+feeds = []
+
+[collector.google_news]
+# One Google News search per entry. Verify each domain once.
+base = "https://news.google.com/rss/search?q={query}&hl=en-IN&gl=IN&ceid=IN:en"
+queries = [
+  "site:ndtvprofit.com when:1d",
+  "site:cnbctv18.com when:1d",
+  "site:economictimes.indiatimes.com when:1d",
+  "site:moneycontrol.com when:1d",
+  "site:financialexpress.com when:1d",
+  "site:livemint.com when:1d",
+  "site:business-standard.com when:1d",
+  "site:reuters.com India when:1d",
+  "site:bloomberg.com when:1d",
+  "site:wsj.com when:1d",
+  "site:scanx.trade when:1d",
+]
+
+# Candidate score = sum of weights of matched terms (+ fno_bonus if an F&O
+# company is named). Nothing is dropped; scores only sort the list.
+[collector.triggers]
+SEBI = 5
+RBI = 5
+NSE = 3
+BSE = 3
+"trade deal" = 4
+FTA = 4
+tariff = 3
+Cabinet = 3
+Budget = 3
+GDP = 4
+inflation = 4
+IIP = 4
+PMI = 3
+"fiscal deficit" = 3
+order = 2
+orders = 2
+acquire = 3
+acquisition = 3
+stake = 2
+merger = 3
+QIP = 3
+NCD = 2
+OFS = 3
+"block deal" = 3
+IPO = 2
+USFDA = 3
+Fed = 3
+Iran = 2
+Hormuz = 3
+crude = 2
+profit = 2
+revenue = 1
+
+[collector.scoring]
+fno_bonus = 3
