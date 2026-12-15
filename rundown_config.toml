@@ -71,33 +71,67 @@ results_terms = [
   "misses estimates", "margin", "margins", "earnings",
 ]
 
-[collector]
-lookback_hours = 26
-monday_lookback_hours = 74
-# Publisher RSS feeds: add verified feed URLs here, e.g.
-# { name = "Example", url = "https://example.com/rss" }
-feeds = []
+# News window: from start_time on the last trading day before the rundown
+# date, to end_time on the rundown date (IST). Editable in the app each day.
+[window]
+start_time = "09:00"
+end_time = "06:00"
 
-[collector.google_news]
-# One Google News search per entry. Verify each domain once.
-base = "https://news.google.com/rss/search?q={query}&hl=en-IN&gl=IN&ceid=IN:en"
-queries = [
-  "site:ndtvprofit.com when:1d",
-  "site:cnbctv18.com when:1d",
-  "site:economictimes.indiatimes.com when:1d",
-  "site:moneycontrol.com when:1d",
-  "site:financialexpress.com when:1d",
-  "site:livemint.com when:1d",
-  "site:business-standard.com when:1d",
-  "site:reuters.com India when:1d",
-  "site:bloomberg.com when:1d",
-  "site:wsj.com when:1d",
-  "site:scanx.trade when:1d",
+# NSE trading holidays (equity and F&O). Source: the NSE trading-holiday
+# circular for each calendar year. Add next year's dates when NSE publishes it,
+# and add any extra closure NSE notifies during the year.
+[holidays]
+source = "NSE/FAOP/71777 (12 Dec 2025) and NSE/FAOP/72262 (15 Jan 2026 added)"
+
+[holidays.dates]
+"2026-01-15" = "Municipal Corporation Election in Maharashtra"
+"2026-01-26" = "Republic Day"
+"2026-03-03" = "Holi"
+"2026-03-26" = "Shri Ram Navami"
+"2026-03-31" = "Shri Mahavir Jayanti"
+"2026-04-03" = "Good Friday"
+"2026-04-14" = "Dr. Baba Saheb Ambedkar Jayanti"
+"2026-05-01" = "Maharashtra Day"
+"2026-05-28" = "Bakri Id"
+"2026-06-26" = "Muharram"
+"2026-09-14" = "Ganesh Chaturthi"
+"2026-10-02" = "Mahatma Gandhi Jayanti"
+"2026-10-20" = "Dussehra"
+"2026-11-10" = "Diwali Balipratipada"
+"2026-11-24" = "Prakash Gurpurb Sri Guru Nanak Dev"
+"2026-12-25" = "Christmas"
+
+# Headline sources, read through Google News searches limited to each site.
+# group: "All sections", "International" or "Company news".
+# paywalled = true marks sources clients may not be able to open; prefer an
+# open source for the same story where one exists.
+[fetch]
+google_news_base = "https://news.google.com/rss/search?q={query}&hl=en-IN&gl=IN&ceid=IN:en"
+fno_bonus = 3
+
+sources = [
+  { name = "The Economic Times", site = "economictimes.indiatimes.com", group = "All sections" },
+  { name = "Mint", site = "livemint.com", group = "All sections" },
+  { name = "Moneycontrol", site = "moneycontrol.com", group = "All sections" },
+  { name = "Financial Express", site = "financialexpress.com", group = "All sections" },
+  { name = "Business Standard", site = "business-standard.com", group = "All sections" },
+  { name = "NDTV Profit", site = "ndtvprofit.com", group = "All sections" },
+  { name = "NDTV", site = "ndtv.com", group = "All sections" },
+  { name = "CNBC TV18", site = "cnbctv18.com", group = "All sections" },
+  { name = "The Hindu", site = "thehindu.com", group = "All sections" },
+  { name = "The Hindu BusinessLine", site = "thehindubusinessline.com", group = "All sections" },
+  { name = "Reuters", site = "reuters.com", group = "International" },
+  { name = "Bloomberg", site = "bloomberg.com", group = "International", paywalled = true },
+  { name = "The Wall Street Journal", site = "wsj.com", group = "International", paywalled = true },
+  { name = "The New York Times", site = "nytimes.com", group = "International", paywalled = true },
+  { name = "AP News", site = "apnews.com", group = "International" },
+  { name = "CNBC", site = "cnbc.com", group = "International" },
+  { name = "ScanX Trade", site = "scanx.trade", group = "Company news" },
 ]
 
 # Candidate score = sum of weights of matched terms (+ fno_bonus if an F&O
 # company is named). Nothing is dropped; scores only sort the list.
-[collector.triggers]
+[fetch.triggers]
 SEBI = 5
 RBI = 5
 NSE = 3
@@ -130,9 +164,6 @@ Hormuz = 3
 crude = 2
 profit = 2
 revenue = 1
-
-[collector.scoring]
-fno_bonus = 3
 
 # Keywords that put a headline into a tier (order block). Most hits wins; ties
 # go to the tier listed first in [tiers]. Words in CAPITALS match only in capitals.
