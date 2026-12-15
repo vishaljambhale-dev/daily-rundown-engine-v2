@@ -1,0 +1,28 @@
+# Light and dark themes. Users switch between them from the app menu
+# (top-right ⋮ > Settings > Theme). Default follows the browser setting.
+[theme]
+baseRadius = "6px"
+baseFontSize = 15
+showSidebarBorder = true
+
+[theme.light]
+primaryColor = "#1d3b8b"
+backgroundColor = "#f6f7f9"
+secondaryBackgroundColor = "#ffffff"
+textColor = "#14213d"
+borderColor = "#dfe3ea"
+
+[theme.light.sidebar]
+backgroundColor = "#ffffff"
+secondaryBackgroundColor = "#f6f7f9"
+
+[theme.dark]
+primaryColor = "#7aa2ff"
+backgroundColor = "#0e1117"
+secondaryBackgroundColor = "#161b24"
+textColor = "#e6e9ef"
+borderColor = "#2a3140"
+
+[theme.dark.sidebar]
+backgroundColor = "#131820"
+secondaryBackgroundColor = "#0e1117"
