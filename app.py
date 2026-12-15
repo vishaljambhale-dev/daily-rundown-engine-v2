@@ -43,19 +43,23 @@ def secret(name, default=""):
 
 
 @st.cache_resource(show_spinner=False)
-def get_store():
-    token = secret("GITHUB_TOKEN")
+def get_store(token, repo, branch):
+    # Arguments are the cache key: changing a secret builds a fresh store
+    # instead of reusing a Local-mode store cached before the secret was added.
     if not token:
         store = LocalStore(".local_data")
         store.ensure_branch()
         return store, False
-    store = GitHubStore(secret("GITHUB_REPO"), secret("DATA_BRANCH", CFG["storage"]["data_branch"]), token)
+    store = GitHubStore(repo, branch, token)
     store.ensure_branch()
     return store, True
 
 
 try:
-    STORE, ON_GITHUB = get_store()
+    STORE, ON_GITHUB = get_store(
+        secret("GITHUB_TOKEN"), secret("GITHUB_REPO"),
+        secret("DATA_BRANCH", CFG["storage"]["data_branch"]),
+    )
 except StoreError as exc:
     st.error(f"Cannot reach the GitHub data branch: {exc}")
     st.stop()
