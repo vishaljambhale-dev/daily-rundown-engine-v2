@@ -42,7 +42,10 @@ class GitHubStore:
             raise StoreError(f"checking branch failed: HTTP {r.status_code} {r.text[:200]}")
         repo = self.http.get(self._url("").rstrip("/"), headers=self.headers, timeout=20)
         if repo.status_code != 200:
-            raise StoreError(f"reading repo failed: HTTP {repo.status_code}")
+            raise StoreError(
+                f"reading repo '{self.repo}' failed: HTTP {repo.status_code}. "
+                "404 means the name is wrong or the token has no access to this repo; "
+                "401 means the token is invalid or expired.")
         default = repo.json()["default_branch"]
         ref = self.http.get(self._url(f"git/ref/heads/{default}"), headers=self.headers, timeout=20)
         if ref.status_code != 200:
