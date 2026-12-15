@@ -165,7 +165,7 @@ def test_qua_kept_but_flagged_without_fno_list(cfg, matcher):
 def test_no_history_is_explicit(cfg, matcher):
     its = _items(matcher, ["India, US wrap up trade talks"])
     errors = classify(its, cfg, [])
-    assert errors and "Import" in errors[0]
+    assert errors and "Reference data" in errors[0]
     assert its[0].section == UNCATEGORIZED and "no_model" in its[0].flags   # not ECO
 
 
