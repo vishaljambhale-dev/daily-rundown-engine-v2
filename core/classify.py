@@ -35,7 +35,7 @@ def classify(items: list[Item], cfg, history_rows: list[dict], fno_loaded: bool 
     low = float(cfg["classifier"]["low_confidence"])
     errors = []
     if not model.trained:
-        errors.append("No past rundowns to learn from yet. Import the labelled CSV on the Admin tab; "
+        errors.append("No past rundowns to learn from yet. Upload past rundowns under Reference data in the sidebar; "
                       "headlines are left UNCATEGORIZED until then.")
     for it in items:
         for f in ("no_model", "low_confidence", "rule_override", "results_not_fno", "fno_unverified"):
