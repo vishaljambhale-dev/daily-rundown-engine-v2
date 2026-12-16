@@ -16,6 +16,12 @@ def suffix_pattern(suffixes) -> re.Pattern:
     return re.compile(rf"\s*[-|–—:]\s*(?:{alts})\s*$", re.IGNORECASE)
 
 
+def cfg_suffix_pattern(cfg) -> re.Pattern:
+    """Publisher names and category tags from [cleaning], as one pattern."""
+    c = cfg["cleaning"]
+    return suffix_pattern(list(c["publisher_suffixes"]) + list(c.get("category_suffixes", [])))
+
+
 def strip_suffix(headline: str, pattern: re.Pattern) -> str:
     cleaned = normalize_ws(headline)
     while True:
