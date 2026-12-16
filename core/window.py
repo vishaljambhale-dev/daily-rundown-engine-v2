@@ -45,3 +45,25 @@ def default_window(day: date, cfg) -> tuple[datetime, datetime]:
     start = datetime.combine(previous_trading_day(day, cfg), _hhmm(w["start_time"]), tz)
     end = datetime.combine(day, _hhmm(w["end_time"]), tz)
     return start, end
+
+
+def fetch_age(fetched_at: str, now: datetime) -> tuple[str, bool]:
+    """('3 h 20 min ago', is_old) for a stored fetch timestamp; ('', False) if it can't be read.
+
+    is_old is True from 2 hours on, so the app can nudge a fresh fetch.
+    """
+    try:
+        then = datetime.fromisoformat(fetched_at)
+    except (TypeError, ValueError):
+        return "", False
+    if then.tzinfo is None and now.tzinfo is not None:
+        then = then.replace(tzinfo=now.tzinfo)
+    minutes = max(0, int((now - then).total_seconds() // 60))
+    hours, mins = divmod(minutes, 60)
+    if hours >= 24:
+        text = f"{hours // 24} d {hours % 24} h ago"
+    elif hours:
+        text = f"{hours} h {mins} min ago"
+    else:
+        text = "just now" if mins < 1 else f"{mins} min ago"
+    return text, minutes >= 120
