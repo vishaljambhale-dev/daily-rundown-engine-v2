@@ -62,7 +62,15 @@ st.markdown("""<style>
 h1 {font-size: 1.75rem !important; padding-top: 0 !important;}
 h2 {font-size: 1.35rem !important;}
 h3 {font-size: 1.1rem !important;}
-.arrow {text-align: center; font-size: 1.2rem; padding-bottom: 0.45rem; opacity: 0.6;}
+.arrow {height: 2.5rem; margin: 0; display: flex; align-items: center; justify-content: center;
+        font-size: 1.2rem; line-height: 1; opacity: 0.6;}
+[data-testid="stColumn"]:has(.arrow) [data-testid="stMarkdownContainer"],
+[data-testid="column"]:has(.arrow) [data-testid="stMarkdownContainer"] {margin-bottom: 0;}
+[data-testid="stColumn"]:has(.arrow) [data-testid="stElementContainer"],
+[data-testid="stColumn"]:has(.arrow) .element-container {margin-bottom: 0;}
+.st-key-main_nav [data-testid="stButtonGroup"], .st-key-main_nav [data-testid="stButtonGroup"] > div {width: 100%; display: flex;}
+.st-key-main_nav [data-testid="stButtonGroup"] button {flex: 1 1 0; min-height: 3.1rem;}
+.st-key-main_nav [data-testid="stButtonGroup"] button p {font-size: 1.05rem; font-weight: 600;}
 </style>""", unsafe_allow_html=True)
 
 
@@ -97,6 +105,8 @@ except StoreError as exc:
 
 # ---------------------------------------------------------------- state
 ss = st.session_state
+for _k in [k for k in ss if str(k).startswith(("win_", "show_hidden_", "cand_filter_", "order_sec_"))]:
+    ss[_k] = ss[_k]   # Streamlit drops a widget's value when the widget is not drawn; this keeps it
 ss.setdefault("rundown_items", [])  # list[Item]; not "items" – that name is a SessionState method
 ss.setdefault("shas", {})           # path -> last-seen sha
 ss.setdefault("ver", 0)             # bump to reset editors after outside changes
@@ -370,6 +380,8 @@ def add_entries(entries):
     refresh_duplicate_flags(items, CFG)
     reset_order()
     ss.messages.append(("info", f"Added {len(new)} of {len(entries)} headlines. Order reset to the standard order."))
+    if new:
+        ss.nav_next = TABS[1]
     bump()
 
 
@@ -403,10 +415,31 @@ for kind, msg in ss.messages:
     getattr(st, kind)(msg)
 ss.messages = []
 
-t_add, t_review, t_order, t_export = st.tabs(["1. Fetch and Add", "2. Review", "3. Order", "4. Export"])
+# Tab bar kept in session state. st.tabs forgets the open tab whenever anything above it changes
+# (a message, a warning), which threw users back to tab 1; only the open tab is drawn.
+TABS = ["1. Fetch and Add", "2. Review", "3. Order", "4. Export"]
+if "nav_next" in ss:                       # set by an action that should open another tab
+    ss.nav = ss.pop("nav_next")
+ss.setdefault("nav", TABS[0])
+ss.setdefault("nav_last", ss.nav)
+
+
+def _keep_nav():
+    if not ss.get("nav"):                  # clicking the open tab again would otherwise clear it
+        ss.nav = ss.nav_last
+    ss.nav_last = ss.nav
+
+
+with st.container(key="main_nav"):
+    st.segmented_control("Tab", TABS, key="nav", on_change=_keep_nav, label_visibility="collapsed")
+active = ss.nav or TABS[0]
+
+if "candidates" not in ss:                 # loaded here so Export can use it without opening tab 1
+    text = STORE.read_text(f"{DATA}/candidates/{day.isoformat()}.json")[0]
+    ss.candidates = json.loads(text) if text else None
 
 # ---------------------------------------------------------------- 1. fetch and add
-with t_add:
+if active == TABS[0]:
     d_start, d_end = default_window(day, CFG)
     wk = f"win_{day.isoformat()}"
     if f"{wk}_sd" not in ss:
@@ -425,7 +458,7 @@ with t_add:
         cols[2].markdown('<div class="arrow">→</div>', unsafe_allow_html=True)
         cols[3].date_input("To Date", key=f"{wk}_ed", format="DD/MM/YYYY")
         cols[4].time_input("To Time", key=f"{wk}_et", step=timedelta(minutes=15))
-        cols[5].text_input("Span", value=f"{hours:.0f} hours" if hours > 0 else "Invalid", disabled=True)
+        cols[5].text_input("Span", value=(f"{hours:g} hour" + ("" if hours == 1 else "s")) if hours > 0 else "Invalid", disabled=True)
         if cols[6].button("Reset to Default", disabled=is_default):
             for k in ("sd", "st", "ed", "et"):
                 ss.pop(f"{wk}_{k}", None)
@@ -453,9 +486,6 @@ with t_add:
                 bump()
             st.rerun()
 
-    if "candidates" not in ss:
-        text = STORE.read_text(f"{DATA}/candidates/{day.isoformat()}.json")[0]
-        ss.candidates = json.loads(text) if text else None
     cand = ss.candidates
 
     with st.container(border=True):
@@ -644,7 +674,7 @@ with t_add:
             st.rerun()
 
 # ---------------------------------------------------------------- 2. review
-with t_review:
+if active == TABS[1]:
     if not items:
         st.info("Add headlines on the Fetch and Add tab first.")
     else:
@@ -713,7 +743,7 @@ with t_review:
                     st.write(f"{r:.0%} · {a.headline}  ↔  {b.headline}")
 
 # ---------------------------------------------------------------- 3. order
-with t_order:
+if active == TABS[2]:
     if not items:
         st.info("Add headlines on the Fetch and Add tab first.")
     else:
@@ -812,10 +842,10 @@ with t_order:
                 with st.container(border=True):
                     st.markdown(f"### Preview · {sec}")
                     with st.container(height=300, border=False):
-                        st.code(render_clean({sec: sec_items}, day, CFG, quarter), language=None, wrap_lines=True)
+                        st.code(render_clean({sec: sec_items}, day, CFG, quarter, title=False), language=None, wrap_lines=True)
 
 # ---------------------------------------------------------------- 4. export
-with t_export:
+if active == TABS[3]:
     if not items:
         st.info("Add headlines on the Fetch and Add tab first.")
     else:
