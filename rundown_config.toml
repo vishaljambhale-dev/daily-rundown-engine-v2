@@ -76,6 +76,8 @@ year_style = "quarter_end"
 
 [render]
 heading_colon = true
+# First line of the pasted rundown: "<title_prefix>: December 16, 2026", then a blank line.
+title_prefix = "Daily Rundown"
 
 [cleaning]
 near_duplicate_threshold = 0.82
@@ -89,6 +91,20 @@ publisher_suffixes = [
   "NDTV Profit", "Reuters", "Bloomberg", "WSJ", "The Wall Street Journal",
   "ScanX", "ScanX Trade", "Business Today", "The Hindu BusinessLine",
   "Hindustan Times", "Times of India", "Zee Business",
+  "The Hindu", "Hindu BusinessLine", "BusinessLine", "BusinessToday", "NDTV",
+  "CNBC", "AP News", "Associated Press", "The New York Times", "NYT",
+  "Financial Times", "FT", "Moneycontrol News", "Mint Markets",
+  "ETAuto", "ET Auto", "ETBFSI", "ET BFSI", "ETTelecom", "ET Telecom",
+  "ETRetail", "ET Retail", "ETEnergyworld", "ET EnergyWorld", "ETInfra", "ET Infra",
+  "ET Prime", "ETPrime",
+]
+# Category tags some publishers put between the headline and their name,
+# e.g. "... | Companies News - Business Standard". Removed the same way.
+category_suffixes = [
+  "Business News", "Markets News", "Market News", "Stock Market News", "Stock Market Today",
+  "Company News", "Companies News", "Corporate News", "Economy News", "Economy & Policy News",
+  "Industry News", "Finance News", "Personal Finance News", "World News", "India News",
+  "International News", "Latest News", "Breaking News", "News", "Latest Updates",
 ]
 
 [rules]
