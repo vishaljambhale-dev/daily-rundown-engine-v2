@@ -1,5 +1,5 @@
 """Pre-export checks. Any error blocks the export."""
-from .cleaning import has_suffix, suffix_pattern
+from .cleaning import cfg_suffix_pattern, has_suffix
 from .config import all_sections
 from .models import UNCATEGORIZED, Item
 from .shorten import is_tinyurl
@@ -7,7 +7,7 @@ from .shorten import is_tinyurl
 
 def validate(items: list[Item], cfg) -> list[str]:
     errors = []
-    pattern = suffix_pattern(cfg["cleaning"]["publisher_suffixes"])
+    pattern = cfg_suffix_pattern(cfg)
     allowed = set(all_sections(cfg))
     seen_urls: dict[str, str] = {}
     included = [it for it in items if it.include]
