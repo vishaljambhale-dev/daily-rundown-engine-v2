@@ -216,3 +216,37 @@ def test_validate_catches_past_defects(cfg):
     for needle in ["not a clean TinyURL", "Publisher tag", "Same link used twice", "Not categorised"]:
         assert needle in errs
     assert validate([Item("u", "Fine", "https://tinyurl.com/ok", section="ECO")], cfg) == []
+
+
+def _order_items(cfg):
+    from core.models import Item
+    its = [Item(source_url=f"https://x/{i}", headline=h) for i, h in enumerate(["T1", "T2", "M1", "M2"])]
+    for it, tier, pos in zip(its, ["trade_diplomacy", "trade_diplomacy", "macro_data", "macro_data"], [1, 2, 3, 4]):
+        it.section, it.tier, it.position = "ECO", tier, pos
+    return its
+
+
+def test_normalize_sections_keeps_tier_groups(cfg):
+    from core.ordering import normalize_sections
+    its = _order_items(cfg)
+    its[2].tier = "trade_diplomacy"           # M1 retagged: joins the trade group, keeps relative order
+    out = normalize_sections(its, cfg)["ECO"]
+    assert [i.headline for i in out] == ["T1", "T2", "M1", "M2"]
+    its[0].tier = "macro_data"                # T1 retagged to macro: moves into that group
+    out = normalize_sections(its, cfg)["ECO"]
+    assert [i.headline for i in out] == ["T2", "M1", "T1", "M2"] and [i.position for i in out] == [1, 2, 3, 4]
+
+
+def test_move_to_position_joins_neighbour_tier(cfg):
+    from core.ordering import move_to_position, normalize_sections
+    its = _order_items(cfg)
+    sec = normalize_sections(its, cfg)["ECO"]
+    out = move_to_position(sec, sec[3], 1)    # M2 to the top: becomes trade_diplomacy
+    assert [i.headline for i in out] == ["M2", "T1", "T2", "M1"] and out[0].tier == "trade_diplomacy"
+    assert [i.headline for i in normalize_sections(its, cfg)["ECO"]] == ["M2", "T1", "T2", "M1"]
+
+
+def test_tier_labels(cfg):
+    from core.ordering import tier_label
+    assert tier_label(cfg, "trade_diplomacy") == "Trade & Diplomacy"
+    assert tier_label(cfg, "unknown_tier") == "Unknown Tier"
