@@ -11,7 +11,7 @@ installed on your work computer.
 
 | Piece | Where | What it does |
 |---|---|---|
-| `app.py` + `core/` + `components/` | Streamlit Cloud, deployed from the code branch | The app (`components/order_list` is the Order tab list: plain HTML/JS, no build step) |
+| `app.py` + `core/` + `components/order_list_frontend/` | Streamlit Cloud, deployed from the code branch | The app (`components/order_list` is the Order tab list: plain HTML/JS, no build step) |
 | `data` branch | Same repo | Everything the app writes: drafts, `history.csv` (past rundowns), `review_log.csv`, F&O list, aliases, fetched candidates, `reference_meta.json` |
 | `rundown_config.toml` | Code branch | Sections, tiers, news window, NSE holidays, sources, triggers, users. Edit in GitHub; the app redeploys |
 | `.streamlit/config.toml` | Code branch | Light and dark themes |
@@ -86,7 +86,9 @@ Build each rundown in v2 and compare it with what you would have sent.
   The results heading is now `QUARTERLY RESULTS - Q2 2026:`. If your Apps Script looks for
   exact heading text, it needs updating to match.
 - **Compare exports:** check that v2's export has the same layout as your current Streamlit output:
-  heading line, then a headline line and a link line per item, with a blank line between sections.
+  a title line (`Daily Rundown: December 16, 2026`) and a blank line, then per section a
+  heading line, a headline line and a link line per item, with a blank line between sections.
+  If your Apps Script reads the first line as a section heading, it needs to skip the title.
 
 ### Step 7 – Switch over
 - **New repo:** once you are happy with it, delete the old app.
