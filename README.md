@@ -11,7 +11,7 @@ installed on your work computer.
 
 | Piece | Where | What it does |
 |---|---|---|
-| `app.py` + `core/` | Streamlit Cloud, deployed from the code branch | The app |
+| `app.py` + `core/` + `components/` | Streamlit Cloud, deployed from the code branch | The app (`components/order_list` is the Order tab list: plain HTML/JS, no build step) |
 | `data` branch | Same repo | Everything the app writes: drafts, `history.csv` (past rundowns), `review_log.csv`, F&O list, aliases, fetched candidates, `reference_meta.json` |
 | `rundown_config.toml` | Code branch | Sections, tiers, news window, NSE holidays, sources, triggers, users. Edit in GitHub; the app redeploys |
 | `.streamlit/config.toml` | Code branch | Light and dark themes |
@@ -94,20 +94,30 @@ Build each rundown in v2 and compare it with what you would have sent.
   then delete the old app.
 
 ## Daily use
-1. **Prepared by:** pick your name. Check the date.
+1. **Prepared By:** shows Vishal Jambhale by default (`default_user` in `[app]`). Anyone else clicks **Change User**
+   and types their name. The app link then ends in `?user=<name>`; bookmark it to open under that name next time.
+   Check the date.
 2. **Fetch and add:**
    - **News window:** defaults to 09:00 IST on the last trading day before the rundown date, to 06:00 IST on
      the rundown date. A Monday rundown covers Friday 09:00 to Monday 06:00; holidays widen it the same way.
      Change the dates and times if a day needs a different span; **Reset to default** puts it back.
-   - Click **Fetch headlines**. Each source in `[fetch] sources` is read for that window. The list is saved,
+   - Click **Fetch Headlines**. Each source in `[fetch] sources` is read from its own RSS feeds first. Google News
+     (limited to that site) is used when a source has no feed, its feeds fail, or they do not reach back to the
+     window start. Reworded versions of the same story are grouped into one row under the preferred source
+     (`[fetch] priority`); the others are listed in **Also In** and under **All Versions of Grouped Stories**.
+     The Fetch Summary shows what was found and what was left out; **Source Details** shows each source's route. The list is saved,
      so a colleague opening the same date sees it too.
-   - Tick the headlines you want and click **Add selected**. Paywalled sources are marked in the Note column.
+   - Tick the headlines you want and click **Add Selected**. Ticks are kept when you switch between the section filters.
+     Paywalled sources are marked in the Note column.
    - **Add links by hand** takes Telegram picks or TabCopy output.
    - Links that are blocked or paywalled get the `action_required` flag. Type their headline on the Review tab.
 3. **Review:** fix sections, headlines and F&O tags; untick anything you are dropping.
    - The classifier's section is a suggestion. `low_confidence` flags the ones worth a second look.
    - Nothing is ever put in ECO by default.
-4. **Order:** the standard order is applied automatically. Drag to adjust, or drag between sections.
+4. **Order:** the standard order is applied automatically. Pick a section, then drag a headline by its ⋮⋮ handle
+   or use the arrows (⤒ ⤓ move to the top or bottom of its tier group; ↑ ↓ step one place and cross into the next
+   group at its edge). Click a headline to move it to a position number, another section or another tier.
+   The preview shows the section exactly as it will export.
 5. **Save draft** whenever you stop. A colleague can then open the same date and click **Load saved version**.
 6. **Export:** all checks must pass. Then copy the text into the Apps Script as today.
    - Click **Finalise and save** to record the day in past rundowns (`history.csv`) and `review_log.csv`.
