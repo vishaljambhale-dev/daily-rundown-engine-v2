@@ -150,7 +150,9 @@ def _plain(exc: Exception) -> str:
 
 
 def fetch_candidates(cfg, start: datetime, end: datetime, recent: set[str], matcher=None,
-                     fetch=None, sleep=time.sleep) -> dict:
+                     fetch=None, sleep=time.sleep, assess=None) -> dict:
+    """assess(list_of_candidates) -> {reason: count} marks noise with c["hidden"];
+    hidden and visible headlines are grouped separately so noise never leads a story."""
     f = cfg["fetch"]
     fetch = fetch or (lambda url: requests.get(url, headers=HEADERS, timeout=20))
     sources = f["sources"]
@@ -177,6 +179,8 @@ def fetch_candidates(cfg, start: datetime, end: datetime, recent: set[str], matc
             b["feeds_ok"] += 1
 
     def needs_google(s):
+        if s.get("google_news") is False:
+            return False
         b = by_source[s["name"]]
         if not s.get("feeds") or not b["feeds_ok"]:
             return True
@@ -246,10 +250,15 @@ def fetch_candidates(cfg, start: datetime, end: datetime, recent: set[str], matc
                          "fno_symbol": sym, "score": sc, "matched": hits})
 
     counts["in_window"] = len(kept)
-    grouped = group_stories(kept, f.get("priority", []), float(f.get("same_story_threshold", 0.6)))
+    hidden_by_reason = assess(kept) if assess else {}
+    prio, thr = f.get("priority", []), float(f.get("same_story_threshold", 0.6))
+    grouped = (group_stories([k for k in kept if not k.get("hidden")], prio, thr)
+               + group_stories([k for k in kept if k.get("hidden")], prio, thr))
     grouped.sort(key=lambda k: k["published_ist"], reverse=True)   # newest first within a score
     grouped.sort(key=lambda k: -k["score"])
-    counts["stories"] = len(grouped)
+    counts["stories"] = sum(1 for g in grouped if not g.get("hidden"))
+    counts["hidden"] = sum(1 for g in grouped if g.get("hidden"))
     counts["grouped_away"] = len(kept) - len(grouped)
     return {"window_start": start.isoformat(timespec="minutes"), "window_end": end.isoformat(timespec="minutes"),
-            "counts": counts, "sources_report": report, "errors": errors, "candidates": grouped}
+            "counts": counts, "hidden_by_reason": hidden_by_reason, "sources_report": report,
+            "errors": errors, "candidates": grouped}
