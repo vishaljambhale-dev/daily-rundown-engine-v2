@@ -207,6 +207,28 @@ def test_video_and_live_items_are_counted_not_shown(cfg):
     assert all(not c["title"].startswith("Video") for c in out["candidates"])
 
 
+def test_noise_is_grouped_separately_and_counted(cfg):
+    _one_source(cfg)
+    from core.relevance import apply_noise
+    rss = RSS.replace("RBI keeps repo rate unchanged - Mint", "RBI keeps repo rate unchanged, Sensex rises 300 points - Mint")
+    out = _fetch(cfg, lambda u: FakeResp(200, rss), )
+    assert out["counts"]["hidden"] == 0
+    out = fetch_candidates(cfg, *default_window(date(2026, 12, 14), cfg), set(), None,
+                           fetch=lambda u: FakeResp(200, rss), sleep=lambda s: None,
+                           assess=lambda cands: apply_noise(cands, cfg, None, 0))
+    hidden = [c for c in out["candidates"] if c["hidden"]]
+    assert [c["hidden"] for c in hidden] == ["index_move"] and out["hidden_by_reason"] == {"index_move": 1}
+    assert out["counts"]["hidden"] == 1 and out["counts"]["stories"] == 1
+
+
+def test_source_can_turn_off_google_news(cfg):
+    cfg["fetch"]["sources"] = [{"name": "NDTV", "site": "ndtv.com", "group": "All sections", "google_news": False,
+                                "feeds": ["https://feeds.feedburner.com/ndtvnews-world-news"]}]
+    seen = []
+    out = _fetch(cfg, lambda u: (seen.append(u), FakeResp(200, FEED))[1])
+    assert seen == ["https://feeds.feedburner.com/ndtvnews-world-news"] and out["sources_report"][0]["route"] == "Own feed"
+
+
 def test_source_query_uses_padded_dates(cfg):
     start, end = default_window(date(2026, 12, 14), cfg)
     url = google_news_url(cfg, "livemint.com", start, end)
