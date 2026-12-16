@@ -200,8 +200,45 @@ def test_render_clean_format(cfg):
     grouped = standard_order([a, q], cfg)
     apply_positions(grouped)
     out = render_clean(grouped, date(2026, 12, 14), cfg)
-    assert out == ("ECONOMY & CURRENT AFFAIRS:\nIndia GDP grows\nhttps://tinyurl.com/a\n\n"
+    assert out == ("Daily Rundown: December 14, 2026\n\n"
+                   "ECONOMY & CURRENT AFFAIRS:\nIndia GDP grows\nhttps://tinyurl.com/a\n\n"
                    "QUARTERLY RESULTS - Q2 2026:\nONGC profit up\nhttps://tinyurl.com/b\n")
+    assert render_clean(grouped, date(2026, 12, 14), cfg, title=False).startswith("ECONOMY")
+
+
+def test_rundown_title_has_no_leading_zero(cfg):
+    from core.render import rundown_title
+    assert rundown_title(date(2026, 1, 5), cfg) == "Daily Rundown: January 5, 2026"
+
+
+def test_category_and_publisher_tags_stripped(cfg):
+    from core.cleaning import cfg_suffix_pattern
+    pat = cfg_suffix_pattern(cfg)
+    cases = {
+        "Tata Steel Q3 profit rises 20% | Companies News - Business Standard": "Tata Steel Q3 profit rises 20%",
+        "RBI keeps repo rate unchanged | Economy News | Mint": "RBI keeps repo rate unchanged",
+        "Sensex outlook: Five things to watch - The Economic Times": "Sensex outlook: Five things to watch",
+        "Infosys wins $1.5 bn deal - BusinessLine": "Infosys wins $1.5 bn deal",
+        "Good news for telecom stocks": "Good news for telecom stocks",            # no separator: kept
+        "Vedanta demerger: what it means for shareholders": "Vedanta demerger: what it means for shareholders",
+    }
+    for raw, clean in cases.items():
+        assert strip_suffix(raw, pat) == clean, raw
+
+
+def test_cut_feed_title_replaced_by_article_title(cfg, monkeypatch):
+    import core.pipeline as pl
+    monkeypatch.setattr(pl, "fetch_headline",
+                        lambda url, session=None: ("Adani Ports to buy stake in Australian terminal for $1 bn - Mint", url, ""))
+    monkeypatch.setattr(pl, "shorten", lambda url, session=None: "https://tinyurl.com/x1")
+    new, _ = pl.build_items([{"url": "https://www.livemint.com/a", "headline": "Adani Ports to buy stake in...",
+                              "origin": "candidate"}], [], cfg, None, set())
+    assert new[0].headline == "Adani Ports to buy stake in Australian terminal for $1 bn"
+    # a complete feed title is used as is, with no page fetch
+    monkeypatch.setattr(pl, "fetch_headline", lambda *a, **k: (_ for _ in ()).throw(AssertionError("fetched")))
+    new, _ = pl.build_items([{"url": "https://www.livemint.com/b", "headline": "HDFC Bank raises FD rates",
+                              "origin": "candidate"}], [], cfg, None, set())
+    assert new[0].headline == "HDFC Bank raises FD rates"
 
 
 def test_validate_catches_past_defects(cfg):
