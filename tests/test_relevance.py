@@ -69,10 +69,9 @@ def test_apply_noise_hides_by_score_only_after_enough_skips(cfg):
     assert [c["hidden"] for c in many] == ["low_relevance", ""] and counts == {"low_relevance": 1}
 
 
-def test_component_folder_does_not_shadow_function():
-    """A folder named like the exported function made Python return the folder:
-    "TypeError: 'module' object is not callable"."""
-    pkg = Path(__file__).resolve().parent.parent / "components"
-    folders = {p.name for p in pkg.iterdir() if p.is_dir() and not p.name.startswith("__")}
-    assert "order_list" not in folders and (pkg / "order_list_frontend" / "index.html").exists()
-    assert "order_list_frontend" in (pkg / "__init__.py").read_text()
+def test_order_widget_points_at_frontend():
+    """The wrapper lives in core/ and the frontend folder must hold index.html."""
+    from core.order_widget import FRONTEND
+    assert FRONTEND.name == "order_list_frontend" and (FRONTEND / "index.html").exists()
+    pkg = FRONTEND.parent
+    assert not (pkg / "order_list").exists()          # old folder name that shadowed the function
