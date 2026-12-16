@@ -5,7 +5,7 @@
 timezone = "Asia/Kolkata"
 # People who can prepare the rundown. Shown in the "Prepared by" picker.
 default_user = "Vishal Jambhale"
-users = ["Vishal Jambhale", "Vedang Pujari"]
+users = ["Vishal Jambhale"]
 # Days of sent history checked for re-used links.
 recent_days_for_repeat_check = 3
 
