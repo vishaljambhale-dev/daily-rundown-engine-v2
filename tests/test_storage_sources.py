@@ -6,7 +6,7 @@ from zoneinfo import ZoneInfo
 import pytest
 
 from conftest import FakeResp
-from core.sources import fetch_candidates, parse_feed, source_requests
+from core.sources import fetch_candidates, google_news_url, group_stories, parse_feed, same_story
 from core.window import closed_reason, default_window, previous_trading_day
 from core import records
 from core.fno import parse_fno_csv
@@ -108,48 +108,135 @@ RSS = """<rss><channel>
 
 def test_parse_feed_strips_google_news_publisher():
     items = parse_feed(RSS, "GN")
-    assert items[0]["title"] == "RBI keeps repo rate unchanged" and items[0]["source"] == "Mint"
+    assert items[0]["title"] == "RBI keeps repo rate unchanged" and items[0]["outlet"] == "Mint"
 
 
 def _one_source(cfg):
     cfg["fetch"]["sources"] = [{"name": "Mint", "site": "livemint.com", "group": "All sections"}]
 
 
+def _fetch(cfg, fetch, start=None, end=None, recent=None, matcher=None):
+    if start is None:
+        start, end = default_window(date(2026, 12, 14), cfg)     # Monday: Fri 09:00 to Mon 06:00
+    return fetch_candidates(cfg, start, end, recent or set(), matcher, fetch=fetch, sleep=lambda s: None)
+
+
 def test_fetch_window_scoring(cfg, matcher):
     _one_source(cfg)
-    start, end = default_window(date(2026, 12, 14), cfg)     # Monday: Fri 09:00 to Mon 06:00
-    out = fetch_candidates(cfg, start, end, recent=set(), matcher=matcher, fetch=lambda u: FakeResp(200, RSS))
+    out = _fetch(cfg, lambda u: FakeResp(200, RSS), matcher=matcher)
     titles = [c["title"] for c in out["candidates"]]
     assert "Old story" not in titles and out["counts"]["outside_window"] == 1
     assert titles[0] == "RBI keeps repo rate unchanged"   # ties ONGC (profit 2 + F&O 3) on 5; newer wins
     ongc = next(c for c in out["candidates"] if c["fno_symbol"] == "ONGC")
-    assert ongc["group"] == "All sections" and ongc["published_ist"].startswith("2026-12-14T05:40")
-    assert out["counts"]["read"] == 3 and out["counts"]["kept"] == 2
+    assert ongc["source"] == "Mint" and ongc["published_ist"].startswith("2026-12-14T05:40")
+    assert out["counts"]["read"] == 3 and out["counts"]["in_window"] == 2
+    assert out["sources_report"][0]["route"] == "Google News"
     json.dumps(out)
 
 
 def test_window_end_is_exclusive_and_recent_links_dropped(cfg):
     _one_source(cfg)
-    start = datetime(2026, 12, 11, 9, 0, tzinfo=IST)
-    end = datetime(2026, 12, 14, 5, 50, tzinfo=IST)           # RBI item is published exactly at 05:50
-    out = fetch_candidates(cfg, start, end, recent={"https://news.google.com/rss/articles/ongc"},
-                           fetch=lambda u: FakeResp(200, RSS))
+    out = _fetch(cfg, lambda u: FakeResp(200, RSS), datetime(2026, 12, 11, 9, 0, tzinfo=IST),
+                 datetime(2026, 12, 14, 5, 50, tzinfo=IST), recent={"https://news.google.com/rss/articles/ongc"})
     assert out["candidates"] == []
     assert out["counts"]["outside_window"] == 2 and out["counts"]["sent_recently"] == 1
 
 
 def test_source_error_is_reported_not_fatal(cfg):
     _one_source(cfg)
-    start, end = default_window(date(2026, 12, 14), cfg)
-    out = fetch_candidates(cfg, start, end, recent=set(), fetch=lambda u: FakeResp(500, ""))
-    assert out["errors"] and out["candidates"] == [] and out["counts"]["sources_failed"] == 1
+    out = _fetch(cfg, lambda u: FakeResp(500, ""))
+    assert out["candidates"] == [] and out["counts"]["sources_failed"] == 1
+    assert out["errors"][0]["route"] == "Google News" and "500" in out["errors"][0]["reason"]
+
+
+def test_rate_limit_is_retried(cfg):
+    _one_source(cfg)
+    calls = []
+
+    def fetch(u):
+        calls.append(u)
+        return FakeResp(429, "") if len(calls) < 3 else FakeResp(200, RSS)
+    out = _fetch(cfg, fetch)
+    assert len(calls) == 3 and out["counts"]["in_window"] == 2 and not out["errors"]
+
+
+def test_rate_limit_reason_is_plain(cfg):
+    _one_source(cfg)
+    out = _fetch(cfg, lambda u: FakeResp(429, ""))
+    assert "too many requests" in out["errors"][0]["reason"]
+
+
+FEED = """<rss><channel>
+<item><title>SEBI tightens F&amp;O position limits</title><link>https://www.livemint.com/a1</link>
+<pubDate>Fri, 11 Dec 2026 04:00:00 GMT</pubDate></item>
+</channel></rss>"""
+
+
+def test_own_feed_first_then_google_when_feed_does_not_reach_window_start(cfg):
+    cfg["fetch"]["sources"] = [{"name": "Mint", "site": "livemint.com", "group": "All sections",
+                                "feeds": ["https://www.livemint.com/rss/markets"]}]
+    seen = []
+
+    def fetch(u):
+        seen.append(u)
+        return FakeResp(200, FEED if "livemint.com/rss" in u else RSS)
+    # Feed's only item is Fri 09:30 IST, after the Fri 09:00 window start, so Google News fills the gap.
+    out = _fetch(cfg, fetch)
+    assert out["sources_report"][0]["route"] == "Own feed + Google News"
+    assert any("news.google.com" in u for u in seen)
+    assert {c["title"] for c in out["candidates"]} >= {"SEBI tightens F&O position limits", "RBI keeps repo rate unchanged"}
+
+
+def test_own_feed_alone_when_it_covers_the_window(cfg):
+    cfg["fetch"]["sources"] = [{"name": "Mint", "site": "livemint.com", "group": "All sections",
+                                "feeds": ["https://www.livemint.com/rss/markets"]}]
+    seen = []
+
+    def fetch(u):
+        seen.append(u)
+        return FakeResp(200, FEED)
+    out = _fetch(cfg, fetch, datetime(2026, 12, 11, 9, 30, tzinfo=IST), datetime(2026, 12, 14, 6, 0, tzinfo=IST))
+    assert out["sources_report"][0]["route"] == "Own feed" and len(seen) == 1
+
+
+def test_video_and_live_items_are_counted_not_shown(cfg):
+    _one_source(cfg)
+    rss = RSS.replace("RBI keeps repo rate unchanged - Mint", "Video | RBI keeps repo rate unchanged - Mint")
+    out = _fetch(cfg, lambda u: FakeResp(200, rss))
+    assert out["counts"]["video_or_live"] == 1
+    assert all(not c["title"].startswith("Video") for c in out["candidates"])
 
 
 def test_source_query_uses_padded_dates(cfg):
-    _one_source(cfg)
     start, end = default_window(date(2026, 12, 14), cfg)
-    url = source_requests(cfg, start, end)[0]["url"]
+    url = google_news_url(cfg, "livemint.com", start, end)
     assert "site%3Alivemint.com+after%3A2026-12-10+before%3A2026-12-15" in url
+
+
+@pytest.mark.parametrize("a,b,same", [
+    ("India-US trade deal: Textile exporters gain tariff edge, access to $111-bn market",
+     "India-US interim trade deal: Textile exporters gain tariff edge and access to $111 bn market", True),
+    ("WPI inflation eases to 11.92 pc in November", "WPI inflation eases to 11.92% in November", True),
+    ("Piyush Goyal calls India-US trade deal a defining moment in India's global rise",
+     "India-US trade deal is a win-win, opens opportunities for youth, farmers and startups: Piyush Goyal", False),
+    ("Indian inflation, record trade deficit keep RBI under pressure",
+     "RBI faces twin pressure as inflation tops 6%, trade gap hits record", False),
+])
+def test_same_story_is_strict(a, b, same):
+    assert same_story(a, b, 0.6) is same
+
+
+def test_group_stories_prefers_priority_source():
+    def c(title, source, t):
+        return {"title": title, "url": f"https://x/{source}", "source": source, "paywalled": False,
+                "published_ist": t, "score": 1}
+    out = group_stories([c("WPI inflation eases to 11.92 pc in November", "CNBC TV18", "2026-12-15T10:40"),
+                         c("WPI inflation eases to 11.92% in November", "The Economic Times", "2026-12-15T10:45"),
+                         c("Gold climbs on US data", "Reuters", "2026-12-15T10:00")],
+                        ["Reuters", "The Economic Times", "CNBC TV18"], 0.6)
+    lead = next(x for x in out if x["title"].startswith("WPI"))
+    assert len(out) == 2 and lead["source"] == "The Economic Times"
+    assert [v["source"] for v in lead["versions"]] == ["CNBC TV18"]
 
 
 @pytest.mark.parametrize("day,start,end", [
