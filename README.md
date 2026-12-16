@@ -107,6 +107,14 @@ Build each rundown in v2 and compare it with what you would have sent.
      (`[fetch] priority`); the others are listed in **Also In** and under **All Versions of Grouped Stories**.
      The Fetch Summary shows what was found and what was left out; **Source Details** shows each source's route. The list is saved,
      so a colleague opening the same date sees it too.
+   - **Noise is hidden, not deleted.** Headlines that never make the rundown are hidden and counted by reason:
+     non-article pages (slideshows, live blogs, videos, quote pages), investment calls and analyst views,
+     technical or chart-based stock lists, domestic index moves, live updates and price tickers, and off-topic
+     news (crime, sports, entertainment, social media). Turn on **Show Hidden Headlines** to see them, with the
+     reason, and tick any you want. The rules are in `[noise]` of `rundown_config.toml`.
+   - **Relevance** shows how closely a headline matches what made past rundowns. When a day is finalised, the
+     candidates you saw but did not pick are saved to `data/not_picked.csv`, and the score learns from them.
+     Hiding by score starts only after 150 such headlines (`min_not_picked`), roughly the first few working days.
    - Tick the headlines you want and click **Add Selected**. Ticks are kept when you switch between the section filters.
      Paywalled sources are marked in the Note column.
    - **Add links by hand** takes Telegram picks or TabCopy output.
