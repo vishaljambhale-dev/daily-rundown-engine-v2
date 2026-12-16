@@ -4,6 +4,7 @@
 [app]
 timezone = "Asia/Kolkata"
 # People who can prepare the rundown. Shown in the "Prepared by" picker.
+default_user = "Vishal Jambhale"
 users = ["Vishal Jambhale", "Vedang Pujari"]
 # Days of sent history checked for re-used links.
 recent_days_for_repeat_check = 3
@@ -35,6 +36,35 @@ ECO = ["trade_diplomacy", "policy_budget", "macro_data", "rbi_liquidity", "state
 INT = ["geopolitics", "energy_commodities", "global_macro", "corporates", "other"]
 IND = ["regulators_markets", "large_group_psu", "orders_capex", "mna_stake", "fundraising", "pharma", "other"]
 QUA = ["banks_financials", "it_services", "auto", "energy_power", "metals_mining", "fmcg_consumer", "pharma_health", "capital_goods_infra", "telecom_media", "realty", "other"]
+
+# Names shown for tiers on the Order tab.
+[tier_labels]
+trade_diplomacy = "Trade & Diplomacy"
+policy_budget = "Policy & Budget"
+macro_data = "Macro Data"
+rbi_liquidity = "RBI & Liquidity"
+state_sector = "States"
+geopolitics = "Geopolitics"
+energy_commodities = "Energy & Commodities"
+global_macro = "Global Macro"
+corporates = "Global Companies"
+regulators_markets = "Regulators & Markets"
+large_group_psu = "Large Groups & PSUs"
+orders_capex = "Orders & Capex"
+mna_stake = "M&A & Stake Sales"
+fundraising = "Fundraising"
+pharma = "Pharma"
+banks_financials = "Banks & Financials"
+it_services = "IT Services"
+auto = "Auto"
+energy_power = "Energy & Power"
+metals_mining = "Metals & Mining"
+fmcg_consumer = "FMCG & Consumer"
+pharma_health = "Pharma & Healthcare"
+capital_goods_infra = "Capital Goods & Infra"
+telecom_media = "Telecom & Media"
+realty = "Realty"
+other = "Other"
 
 [quarter]
 # How the year in "QUARTERLY RESULTS - Q2 2026" is chosen.
@@ -101,31 +131,62 @@ source = "NSE/FAOP/71777 (12 Dec 2025) and NSE/FAOP/72262 (15 Jan 2026 added)"
 "2026-11-24" = "Prakash Gurpurb Sri Guru Nanak Dev"
 "2026-12-25" = "Christmas"
 
-# Headline sources, read through Google News searches limited to each site.
+# Headline sources. Each source is read from its own RSS feeds first; Google
+# News (limited to the site) is used when it has no feeds, when they fail, or
+# when they do not reach back to the window start.
 # group: "All sections", "International" or "Company news".
-# paywalled = true marks sources clients may not be able to open; prefer an
-# open source for the same story where one exists.
+# paywalled = true marks sources clients may not be able to open.
 [fetch]
 google_news_base = "https://news.google.com/rss/search?q={query}&hl=en-IN&gl=IN&ceid=IN:en"
+google_news_parallel = 2          # Google News rate-limits parallel requests (HTTP 429)
+retry_seconds = [0, 3, 8]         # wait before each attempt when rate-limited
 fno_bonus = 3
+same_story_threshold = 0.6        # strict: only reworded versions of one story are grouped
+skip_prefixes = ["Video |", "Video:", "Watch:", "Watch |", "Live:", "LIVE:", "Live Updates", "Podcast"]
+
+# When one story comes from several sources, this one leads (first = preferred).
+priority = ["Reuters", "The Economic Times", "Mint", "Business Standard", "Moneycontrol", "CNBC TV18",
+            "NDTV Profit", "Financial Express", "The Hindu BusinessLine", "The Hindu", "NDTV",
+            "ScanX Trade", "AP News", "CNBC", "Bloomberg", "The Wall Street Journal", "The New York Times"]
 
 sources = [
-  { name = "The Economic Times", site = "economictimes.indiatimes.com", group = "All sections" },
-  { name = "Mint", site = "livemint.com", group = "All sections" },
+  { name = "The Economic Times", site = "economictimes.indiatimes.com", group = "All sections", feeds = [
+      "https://economictimes.indiatimes.com/markets/rssfeeds/1977021501.cms",
+      "https://economictimes.indiatimes.com/markets/stocks/rssfeeds/2146842.cms",
+      "https://economictimes.indiatimes.com/news/economy/rssfeeds/1373380680.cms",
+      "https://economictimes.indiatimes.com/industry/rssfeeds/13352306.cms" ] },
+  { name = "Mint", site = "livemint.com", group = "All sections", feeds = [
+      "https://www.livemint.com/rss/markets", "https://www.livemint.com/rss/companies",
+      "https://www.livemint.com/rss/economy" ] },
   { name = "Moneycontrol", site = "moneycontrol.com", group = "All sections" },
-  { name = "Financial Express", site = "financialexpress.com", group = "All sections" },
-  { name = "Business Standard", site = "business-standard.com", group = "All sections" },
+  { name = "Financial Express", site = "financialexpress.com", group = "All sections", feeds = [
+      "https://www.financialexpress.com/market/feed/", "https://www.financialexpress.com/economy/feed/",
+      "https://www.financialexpress.com/business/feed/" ] },
+  { name = "Business Standard", site = "business-standard.com", group = "All sections", feeds = [
+      "https://www.business-standard.com/rss/markets-106.rss",
+      "https://www.business-standard.com/rss/companies-101.rss",
+      "https://www.business-standard.com/rss/economy-102.rss" ] },
   { name = "NDTV Profit", site = "ndtvprofit.com", group = "All sections" },
-  { name = "NDTV", site = "ndtv.com", group = "All sections" },
+  { name = "NDTV", site = "ndtv.com", group = "All sections", terms = "business OR economy OR market" },
   { name = "CNBC TV18", site = "cnbctv18.com", group = "All sections" },
-  { name = "The Hindu", site = "thehindu.com", group = "All sections" },
-  { name = "The Hindu BusinessLine", site = "thehindubusinessline.com", group = "All sections" },
+  { name = "The Hindu", site = "thehindu.com", group = "All sections", feeds = [
+      "https://www.thehindu.com/business/Economy/feeder/default.rss",
+      "https://www.thehindu.com/business/Industry/feeder/default.rss",
+      "https://www.thehindu.com/business/markets/feeder/default.rss" ] },
+  { name = "The Hindu BusinessLine", site = "thehindubusinessline.com", group = "All sections", feeds = [
+      "https://www.thehindubusinessline.com/feeder/default.rss" ] },
   { name = "Reuters", site = "reuters.com", group = "International" },
   { name = "Bloomberg", site = "bloomberg.com", group = "International", paywalled = true },
-  { name = "The Wall Street Journal", site = "wsj.com", group = "International", paywalled = true },
-  { name = "The New York Times", site = "nytimes.com", group = "International", paywalled = true },
+  { name = "The Wall Street Journal", site = "wsj.com", group = "International", paywalled = true, feeds = [
+      "https://feeds.a.dj.com/rss/RSSWorldNews.xml", "https://feeds.a.dj.com/rss/RSSMarketsMain.xml" ] },
+  { name = "The New York Times", site = "nytimes.com", group = "International", paywalled = true, feeds = [
+      "https://rss.nytimes.com/services/xml/rss/nyt/Business.xml",
+      "https://rss.nytimes.com/services/xml/rss/nyt/World.xml" ] },
   { name = "AP News", site = "apnews.com", group = "International" },
-  { name = "CNBC", site = "cnbc.com", group = "International" },
+  { name = "CNBC", site = "cnbc.com", group = "International", feeds = [
+      "https://www.cnbc.com/id/10001147/device/rss/rss.html",
+      "https://www.cnbc.com/id/20910258/device/rss/rss.html",
+      "https://www.cnbc.com/id/100727362/device/rss/rss.html" ] },
   { name = "ScanX Trade", site = "scanx.trade", group = "Company news" },
 ]
 
