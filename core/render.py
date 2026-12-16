@@ -18,9 +18,19 @@ def _nonempty(grouped, cfg):
     return [(s, grouped.get(s, [])) for s in all_sections(cfg) if grouped.get(s)]
 
 
-def render_clean(grouped: dict[str, list[Item]], rundown_date: date, cfg, quarter_override: str = "") -> str:
-    """Heading line, then headline line + link line per item, blank line between sections."""
-    blocks = []
+def rundown_title(rundown_date: date, cfg) -> str:
+    """'Daily Rundown: December 16, 2026' (no leading zero on the day)."""
+    prefix = cfg["render"].get("title_prefix", "Daily Rundown")
+    return f"{prefix}: {rundown_date:%B} {rundown_date.day}, {rundown_date.year}"
+
+
+def render_clean(grouped: dict[str, list[Item]], rundown_date: date, cfg, quarter_override: str = "",
+                 title: bool = True) -> str:
+    """Title line and a blank line, then per section: heading, headline + link per item.
+
+    Sections are separated by a blank line. title=False gives the sections only (Order preview).
+    """
+    blocks = [rundown_title(rundown_date, cfg)] if title else []
     for sec, its in _nonempty(grouped, cfg):
         lines = [section_heading(sec, rundown_date, cfg, quarter_override)]
         for it in its:
