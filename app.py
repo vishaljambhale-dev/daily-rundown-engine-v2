@@ -20,7 +20,7 @@ from zoneinfo import ZoneInfo
 import pandas as pd
 import streamlit as st
 
-from components import order_list
+from core.order_widget import order_list
 from core import records
 from core.classify import classify
 from core.config import all_sections, load_config, tiers_for
