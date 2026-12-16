@@ -30,6 +30,7 @@ from core.ordering import (apply_positions, grouped_by_position, move_to_positio
                            standard_order, tier_label)
 from core.pipeline import build_items, parse_urls, refresh_duplicate_flags
 from core.quarter import quarter_label
+from core.relevance import REASON_LABELS, RelevanceModel, apply_noise
 from core.render import render_clean, render_reference, section_heading
 from core.sources import fetch_candidates
 from core.store import ConflictError, GitHubStore, LocalStore, StoreError
@@ -43,6 +44,8 @@ DATA = CFG["storage"]["data_dir"]
 SECTIONS = all_sections(CFG)
 ALL_TIERS = sorted({t for s in SECTIONS for t in tiers_for(CFG, s)})
 META_PATH = f"{DATA}/reference_meta.json"
+NOT_PICKED_PATH = f"{DATA}/not_picked.csv"        # candidates shown but not picked; teaches relevance
+NOT_PICKED_COLS = ["date", "headline", "source"]
 DEFAULT_USER = CFG["app"].get("default_user") or CFG["app"]["users"][0]
 
 # Layout only: colours come from .streamlit/config.toml so light and dark both work.
@@ -152,7 +155,9 @@ def reference_data(refresh_key: int):
     fno_text = STORE.read_text(f"{DATA}/fno_symbols.csv")[0] or ""
     alias_text = STORE.read_text(f"{DATA}/company_aliases.csv")[0] or ""
     meta_text = STORE.read_text(META_PATH)[0]
+    not_picked_text = STORE.read_text(NOT_PICKED_PATH)[0] or ""
     return {
+        "not_picked": records.read_csv(not_picked_text or None),
         "history": records.read_csv(history_text or None), "history_text": history_text,
         "fno": parse_fno_csv(fno_text) if fno_text else {}, "fno_text": fno_text,
         "aliases": parse_aliases_csv(alias_text), "alias_text": alias_text,
@@ -163,6 +168,17 @@ def reference_data(refresh_key: int):
 REF = reference_data(ss.ref_key)
 HISTORY, FNO_SYMBOLS, ALIASES = REF["history"], REF["fno"], REF["aliases"]
 MATCHER = FnoMatcher(FNO_SYMBOLS, ALIASES) if FNO_SYMBOLS else None
+
+
+@st.cache_resource(show_spinner=False)
+def relevance_model(refresh_key: int):
+    seed = records.read_csv((Path(__file__).parent / "seed" / "not_picked_seed.csv").read_text(encoding="utf-8"))
+    picked = [r.get("clean_headline") or r.get("headline") or "" for r in HISTORY]
+    skipped = [r["headline"] for r in REF["not_picked"]] + [r["headline"] for r in seed]
+    return RelevanceModel(picked, skipped)
+
+
+RELEVANCE = relevance_model(ss.ref_key)
 
 
 def updated_caption(name):
@@ -416,7 +432,9 @@ with t_add:
             st.rerun()
         if cols[7].button("Fetch Headlines", type="primary", disabled=hours <= 0):
             with st.spinner(f"Reading {len(CFG['fetch']['sources'])} sources…"):
-                result = fetch_candidates(CFG, start, end, recent(), MATCHER)
+                result = fetch_candidates(
+                    CFG, start, end, recent(), MATCHER,
+                    assess=lambda cands: apply_noise(cands, CFG, RELEVANCE, len(REF["not_picked"])))
                 temp = [Item(source_url=c["url"], headline=c["title"], fno_symbol=c["fno_symbol"])
                         for c in result["candidates"]]
                 for e in classify(temp, CFG, HISTORY, fno_loaded=bool(FNO_SYMBOLS)):
@@ -446,6 +464,7 @@ with t_add:
             st.caption("Nothing fetched for this date yet. Check the news window and select Fetch Headlines.")
         else:
             c = cand["counts"]
+            left_out = c["outside_window"] + c["sent_recently"] + c["duplicate_link"] + c["video_or_live"]
             st.markdown("### Fetch Summary")
             st.caption(f"Fetched by {cand.get('fetched_by', '–')} at {cand.get('fetched_at', '')[11:16]} IST "
                        f"for {fmt_dt(cand['window_start'])} → {fmt_dt(cand['window_end'])}.")
@@ -453,19 +472,18 @@ with t_add:
             m[0].metric("Sources Read", f"{c['sources'] - c['sources_failed']} of {c['sources']}")
             m[1].metric("Headlines Found", f"{c['read']:,}")
             m[2].metric("In Window", f"{c['in_window']:,}")
-            m[3].metric("Stories", f"{c['stories']:,}", help="Headlines after identical stories are grouped.")
-            m[4].metric("Grouped Together", f"{c['grouped_away']:,}",
+            m[3].metric("To Review", f"{c['stories']:,}", help="Stories left after noise is hidden and identical stories are grouped.")
+            m[4].metric("Hidden as Noise", f"{c.get('hidden', 0):,}", help="Shown with Show Hidden Headlines below.")
+            m[5].metric("Grouped Together", f"{c['grouped_away']:,}",
                         help="Reworded versions of a story already shown. See them under All Versions.")
-            m[5].metric("Left Out", f"{c['outside_window'] + c['sent_recently'] + c['duplicate_link'] + c['video_or_live']:,}",
-                        help="See Source Details for the breakdown.")
             if cand["errors"]:
                 st.warning(f"{len(cand['errors'])} source route(s) could not be read. Other sources are unaffected. "
-                           "Details below.")
+                           "Details under Source Details.")
             with st.expander("Source Details"):
-                st.caption(f"Left out: {c['outside_window']:,} outside the window, {c['sent_recently']} sent in the "
+                st.caption(f"Left out before review: {c['outside_window']:,} outside the window, {c['sent_recently']} sent in the "
                            f"last {CFG['app']['recent_days_for_repeat_check']} days, {c['duplicate_link']} duplicate "
-                           f"links, {c['video_or_live']} video or live pages. {c['no_time']} without a publish time "
-                           "are kept for you to judge.")
+                           f"links, {c['video_or_live']} video or live pages ({left_out:,} in all). "
+                           f"{c['no_time']} without a publish time are kept for you to judge.")
                 st.dataframe(pd.DataFrame(cand["sources_report"]).rename(columns={
                     "source": "Source", "group": "Group", "route": "Route", "read": "Headlines Found"}),
                     hide_index=True)
@@ -475,24 +493,37 @@ with t_add:
     if cand and "sources_report" in cand:
         with st.container(border=True):
             have = {it.source_url for it in items}
-            pool = [x for x in cand["candidates"] if x["url"] not in have]
-            sec_counts = {s: sum(1 for x in pool if x.get("section") == s) for s in SECTIONS}
-            sec_counts["Uncategorised"] = sum(1 for x in pool if x.get("section") == UNCATEGORIZED)
-            options = ["All"] + SECTIONS + ["Uncategorised"]
+            everything = [x for x in cand["candidates"] if x["url"] not in have]
+            hidden_pool = [x for x in everything if x.get("hidden")]
+            pool = [x for x in everything if not x.get("hidden")]
 
-            hdr_l, hdr_m, hdr_r = st.columns([2, 5, 1.6], vertical_alignment="center")
-            hdr_l.markdown(f"### Candidates ({len(pool)})")
+            hdr_l, hdr_m, hdr_r = st.columns([2, 5, 2], vertical_alignment="center")
+            show_hidden = hdr_r.toggle(f"Show Hidden Headlines ({len(hidden_pool)})", key=f"show_hidden_{ss.ver}")
+            base = hidden_pool if show_hidden else pool
+            sec_counts = {s: sum(1 for x in base if x.get("section") == s) for s in SECTIONS}
+            sec_counts["Uncategorised"] = sum(1 for x in base if x.get("section") == UNCATEGORIZED)
+            options = ["All"] + SECTIONS + ["Uncategorised"]
+            hdr_l.markdown(f"### {'Hidden Headlines' if show_hidden else 'Candidates'} ({len(base)})")
             choice = hdr_m.segmented_control(
                 "Show", options, default="All", key=f"cand_filter_{ss.ver}", label_visibility="collapsed",
-                format_func=lambda o: f"All {len(pool)}" if o == "All" else f"{o} {sec_counts[o]}")
+                format_func=lambda o: f"All {len(base)}" if o == "All" else f"{o} {sec_counts[o]}")
             choice = choice or "All"
-            if ss.get("cand_choice") != choice:
+            view_key = f"{choice}_{'hidden' if show_hidden else 'shown'}"
+            if ss.get("cand_choice") != view_key:
                 # Ticks live in ss.picked; drop the tables' own edit memory so they redraw from it.
                 for k in [k for k in ss if str(k).startswith(f"cand_{ss.ver}_")]:
                     del ss[k]
-                ss.cand_choice = choice
-            view = pool if choice == "All" else [
-                x for x in pool if x.get("section") == (UNCATEGORIZED if choice == "Uncategorised" else choice)]
+                ss.cand_choice = view_key
+            view = base if choice == "All" else [
+                x for x in base if x.get("section") == (UNCATEGORIZED if choice == "Uncategorised" else choice)]
+
+            if show_hidden and hidden_pool:
+                by_reason = {}
+                for x in hidden_pool:
+                    by_reason[x["hidden"]] = by_reason.get(x["hidden"], 0) + 1
+                st.caption("Hidden because: " + " · ".join(
+                    f"{REASON_LABELS.get(r, r)} {n}" for r, n in sorted(by_reason.items(), key=lambda kv: -kv[1]))
+                    + ". Tick any you want; they are added like the others.")
 
             def note(x):
                 parts = []
@@ -507,35 +538,43 @@ with t_add:
                 return datetime.fromisoformat(p).strftime("%d %b %H:%M") if p else "–"
 
             if not view:
-                st.caption("No candidates to show. Everything here is already in today's list, or the filter hides it.")
+                st.caption("No headlines to show. Everything here is already in today's list, or the filter hides it.")
             else:
-                df = pd.DataFrame([{
-                    "add": x["url"] in ss.picked, "section": x.get("section", UNCATEGORIZED), "headline": x["title"],
-                    "source": x["source"], "also_in": ", ".join(v["source"] for v in x.get("versions", [])),
-                    "published": published(x), "confidence": round(100 * x.get("confidence", 0.0)),
-                    "fno": x.get("fno_symbol", ""), "note": note(x), "url": x["url"]} for x in view])
+                rows = []
+                for x in view:
+                    r = {"add": x["url"] in ss.picked, "section": x.get("section", UNCATEGORIZED), "headline": x["title"],
+                         "source": x["source"], "also_in": ", ".join(v["source"] for v in x.get("versions", [])),
+                         "published": published(x),
+                         "relevance": None if x.get("relevance") is None else round(100 * x["relevance"]),
+                         "fno": x.get("fno_symbol", ""), "note": note(x), "url": x["url"]}
+                    if show_hidden:
+                        r["reason"] = REASON_LABELS.get(x["hidden"], x["hidden"])
+                    rows.append(r)
+                df = pd.DataFrame(rows)
+                cfg_cols = {
+                    "add": st.column_config.CheckboxColumn("Add", width="small"),
+                    "section": st.column_config.TextColumn("Section", width="small"),
+                    "headline": st.column_config.TextColumn("Headline", width="large"),
+                    "source": st.column_config.TextColumn("Source", width="medium"),
+                    "also_in": st.column_config.TextColumn("Also In", width="medium",
+                                                           help="Other sources carrying the same story."),
+                    "published": st.column_config.TextColumn("Published (IST)", width="small"),
+                    "relevance": st.column_config.ProgressColumn(
+                        "Relevance", min_value=0, max_value=100, format="%d%%", width="small",
+                        help="How closely the headline matches what made past rundowns. Improves as days are finalised."),
+                    "fno": st.column_config.TextColumn("F&O", width="small"),
+                    "note": st.column_config.TextColumn("Note", width="small"),
+                    "url": st.column_config.LinkColumn("Link", display_text="Open", width="small"),
+                    "reason": st.column_config.TextColumn("Hidden Because", width="medium"),
+                }
                 edited = st.data_editor(
-                    df, key=f"cand_{ss.ver}_{choice}", hide_index=True, height=520,
-                    disabled=[col for col in df.columns if col != "add"],
-                    column_config={
-                        "add": st.column_config.CheckboxColumn("Add", width="small"),
-                        "section": st.column_config.TextColumn("Section", width="small"),
-                        "headline": st.column_config.TextColumn("Headline", width="large"),
-                        "source": st.column_config.TextColumn("Source", width="medium"),
-                        "also_in": st.column_config.TextColumn("Also In", width="medium",
-                                                               help="Other sources carrying the same story."),
-                        "published": st.column_config.TextColumn("Published (IST)", width="small"),
-                        "confidence": st.column_config.ProgressColumn("Confidence", min_value=0, max_value=100,
-                                                                      format="%d%%", width="small"),
-                        "fno": st.column_config.TextColumn("F&O", width="small"),
-                        "note": st.column_config.TextColumn("Note", width="small"),
-                        "url": st.column_config.LinkColumn("Link", display_text="Open", width="small"),
-                    })
+                    df, key=f"cand_{ss.ver}_{view_key}", hide_index=True, height=520,
+                    disabled=[col for col in df.columns if col != "add"], column_config=cfg_cols)
                 for row in edited.itertuples():
                     (ss.picked.add if row.add else ss.picked.discard)(row.url)
 
             versions = [dict(v, lead=x["title"]) for x in pool for v in x.get("versions", [])]
-            if versions:
+            if versions and not show_hidden:
                 with st.expander(f"All Versions of Grouped Stories ({len(versions)})"):
                     st.caption("Tick a version here to use that source's link instead of, or as well as, the lead row.")
                     vdf = pd.DataFrame([{"add": v["url"] in ss.picked, "headline": v["title"], "source": v["source"],
@@ -555,7 +594,8 @@ with t_add:
                     for row in vedit.itertuples():
                         (ss.picked.add if row.add else ss.picked.discard)(row.url)
 
-            titles = {x["url"]: x["title"] for x in pool} | {v["url"]: v["title"] for v in versions}
+            all_versions = [v for x in everything for v in x.get("versions", [])]
+            titles = {x["url"]: x["title"] for x in everything} | {v["url"]: v["title"] for v in all_versions}
             chosen = [u for u in ss.picked if u in titles]
             f_l, f_m, f_r = st.columns([5, 1.3, 1.6], vertical_alignment="center")
             f_l.caption(f"{len(chosen)} selected across all filters.")
@@ -668,11 +708,32 @@ with t_order:
         with left:
             tier_keys = tiers_for(CFG, sec)
             key = f"order_{sec}_{ss.ver}"
-            val = order_list(
-                rows=[{"id": it.id, "text": it.headline or it.source_url, "fno": it.fno_symbol, "tier": it.tier}
-                      for it in sec_items],
-                tiers=[{"key": t, "label": tier_label(CFG, t)} for t in tier_keys],
-                selected=ss.order_sel, max_height=560, key=key)
+            try:
+                val = order_list(
+                    rows=[{"id": it.id, "text": it.headline or it.source_url, "fno": it.fno_symbol, "tier": it.tier}
+                          for it in sec_items],
+                    tiers=[{"key": t, "label": tier_label(CFG, t)} for t in tier_keys],
+                    selected=ss.order_sel, max_height=560, key=key)
+            except Exception as exc:   # never lose the rundown over the drag list: fall back to numbers
+                val = None
+                st.warning("The drag-and-drop list could not load, so positions are shown as numbers instead. "
+                           f"Technical detail: {exc.__class__.__name__}: {exc}")
+                fb = pd.DataFrame([{"id": it.id, "position": n, "tier": it.tier, "headline": it.headline}
+                                   for n, it in enumerate(sec_items, 1)]).set_index("id")
+                fb_edit = st.data_editor(
+                    fb, key=f"order_fb_{sec}_{ss.ver}", disabled=["headline"],
+                    column_config={
+                        "position": st.column_config.NumberColumn("Position", min_value=1, step=1, width="small"),
+                        "tier": st.column_config.SelectboxColumn("Tier", options=tier_keys or ["other"], required=True),
+                        "headline": st.column_config.TextColumn("Headline", width="large")})
+                if not fb_edit.equals(fb):
+                    # Lower number first; on a tie the headline you just moved goes first.
+                    moved = {i for i in fb.index if fb_edit.loc[i, "position"] != fb.loc[i, "position"]}
+                    order = sorted(fb_edit.index, key=lambda i: (fb_edit.loc[i, "position"], i not in moved))
+                    for pos, iid in enumerate(order, 1):
+                        by_id[iid].position, by_id[iid].tier = pos, fb_edit.loc[iid, "tier"]
+                    bump()
+                    st.rerun()
             if val and val.get("nonce", 0) > ss.order_nonce.get(key, 0):
                 ss.order_nonce[key] = val["nonce"]
                 for pos, iid in enumerate(val["order"], 1):
@@ -763,6 +824,19 @@ with t_export:
                         lambda t: records.write_csv(records.read_csv(t) + records.review_rows(items, day, user, now),
                                                     records.REVIEW_COLS),
                         f"Review log {day} by {user}")
+                    if ss.get("candidates") and "candidates" in ss.candidates:
+                        used = {it.source_url for it in items}
+                        skipped = []
+                        for x in ss.candidates["candidates"]:
+                            group_urls = {x["url"]} | {v["url"] for v in x.get("versions", [])}
+                            if not x.get("hidden") and not (group_urls & used):
+                                skipped.append({"date": day.isoformat(), "headline": x["title"], "source": x["source"]})
+                        if skipped:
+                            append_style_write(
+                                NOT_PICKED_PATH,
+                                lambda t: records.write_csv([r for r in records.read_csv(t) if r.get("date") != day.isoformat()]
+                                                            + skipped, NOT_PICKED_COLS),
+                                f"Not picked {day} by {user}")
                     body = records.dump_draft(items, day, user, now, quarter, finalised=True)
                     write(dpath, body, f"Finalised {day} by {user}", force=True)
                     note_update("history.csv", user, None)
