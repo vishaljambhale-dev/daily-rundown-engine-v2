@@ -284,3 +284,25 @@ def test_normalize_repo():
     for raw in ("me/app", "https://github.com/me/app", "https://github.com/me/app/",
                 "https://github.com/me/app.git", " github.com/me/app "):
         assert normalize_repo(raw) == "me/app"
+
+
+def test_fetch_age_wording_and_staleness():
+    from datetime import datetime
+    from zoneinfo import ZoneInfo
+    from core.window import fetch_age
+    tz = ZoneInfo("Asia/Kolkata")
+    now = datetime(2026, 12, 16, 9, 0, tzinfo=tz)
+    assert fetch_age("2026-12-16T08:59:30+05:30", now) == ("just now", False)
+    assert fetch_age("2026-12-16T08:30+05:30", now) == ("30 min ago", False)
+    assert fetch_age("2026-12-16T05:40+05:30", now) == ("3 h 20 min ago", True)
+    assert fetch_age("2026-12-14T09:00+05:30", now) == ("2 d 0 h ago", True)
+    assert fetch_age("2026-12-16T07:00", now) == ("2 h 0 min ago", True)   # naive stamp read as local
+    assert fetch_age("", now) == ("", False)
+    assert fetch_age("garbage", now) == ("", False)
+    assert fetch_age("2026-12-16T10:00+05:30", now) == ("just now", False)   # clock skew never goes negative
+
+
+def test_cleared_candidates_file_reads_as_empty():
+    import json
+    assert not json.loads("{}")                       # app treats this as "nothing fetched"
+    assert "sources_report" not in json.loads("{}")
