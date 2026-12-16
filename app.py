@@ -35,7 +35,7 @@ from core.render import render_clean, render_reference, section_heading
 from core.sources import fetch_candidates
 from core.store import ConflictError, GitHubStore, LocalStore, StoreError
 from core.validate import validate
-from core.window import closed_reason, default_window, holiday_years
+from core.window import closed_reason, default_window, fetch_age, holiday_years
 
 st.set_page_config(page_title="Daily Rundown Engine", layout="wide")
 CFG = load_config()
@@ -226,7 +226,7 @@ with st.sidebar:
     if ss.get("day") != day:
         ss.day, ss["rundown_items"], ss.messages, ss.conflict = day, [], [], None
         ss.picked, ss.order_sel = set(), None
-        for k in ("draft_meta", "quarter_loaded", "candidates"):
+        for k in ("draft_meta", "quarter_loaded", "candidates", "confirm_clear"):
             ss.pop(k, None)
         bump()
     default_q = ss.get("quarter_loaded") or quarter_label(day, CFG["quarter"]["year_style"])
@@ -465,9 +465,37 @@ with t_add:
         else:
             c = cand["counts"]
             left_out = c["outside_window"] + c["sent_recently"] + c["duplicate_link"] + c["video_or_live"]
-            st.markdown("### Fetch Summary")
-            st.caption(f"Fetched by {cand.get('fetched_by', '–')} at {cand.get('fetched_at', '')[11:16]} IST "
-                       f"for {fmt_dt(cand['window_start'])} → {fmt_dt(cand['window_end'])}.")
+            h_l, h_r = st.columns([7, 2], vertical_alignment="center")
+            h_l.markdown("### Fetch Summary")
+            if h_r.button("Clear Fetched List", key="clear_fetch_ask"):
+                ss.confirm_clear = True
+            age, is_old = fetch_age(cand.get("fetched_at", ""), datetime.now(TZ))
+            stamp = (f"**Fetched by {cand.get('fetched_by', '–')} at {cand.get('fetched_at', '')[11:16]} IST**"
+                     + (f" ({age})" if age else "")
+                     + f" for {fmt_dt(cand['window_start'])} → {fmt_dt(cand['window_end'])}.")
+            if is_old:
+                st.warning(stamp + " This list may be out of date. Select Fetch Headlines for newer ones.")
+            else:
+                st.markdown(stamp)
+            if ss.get("confirm_clear"):
+                st.warning("This removes the saved list for this date for everyone. Headlines already added to Review stay. "
+                           "Skipped headlines from this list will not be recorded for training when you finalise.")
+                y, n, _sp = st.columns([2, 2, 5])
+                if y.button("Yes, Clear It", type="primary", key="clear_fetch_yes"):
+                    try:
+                        append_style_write(f"{DATA}/candidates/{day.isoformat()}.json", lambda _t: "{}",
+                                           f"Candidates cleared {day} by {user}")
+                        ss.candidates, ss.picked = None, set()
+                        ss.messages.append(("success", "Fetched list cleared. Select Fetch Headlines to start again."))
+                        ss.pop("confirm_clear", None)
+                        bump()
+                    except StoreError as exc:
+                        st.error(f"Could not clear the saved list: {exc}")
+                    else:
+                        st.rerun()
+                if n.button("Cancel", key="clear_fetch_no"):
+                    ss.pop("confirm_clear", None)
+                    st.rerun()
             m = st.columns(6)
             m[0].metric("Sources Read", f"{c['sources'] - c['sources_failed']} of {c['sources']}")
             m[1].metric("Headlines Found", f"{c['read']:,}")
