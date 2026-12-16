@@ -5,7 +5,7 @@
 timezone = "Asia/Kolkata"
 # People who can prepare the rundown. Shown in the "Prepared by" picker.
 default_user = "Vishal Jambhale"
-users = ["Vishal Jambhale"]
+users = ["Vishal Jambhale", "Vedang Pujari"]
 # Days of sent history checked for re-used links.
 recent_days_for_repeat_check = 3
 
@@ -167,7 +167,10 @@ sources = [
       "https://www.business-standard.com/rss/companies-101.rss",
       "https://www.business-standard.com/rss/economy-102.rss" ] },
   { name = "NDTV Profit", site = "ndtvprofit.com", group = "All sections" },
-  { name = "NDTV", site = "ndtv.com", group = "All sections", terms = "business OR economy OR market" },
+  # NDTV's business, markets and economy coverage lives on NDTV Profit (above). From ndtv.com only the
+  # world news feed is read, and only the sections in [noise.allowed_sections] are kept.
+  { name = "NDTV", site = "ndtv.com", group = "All sections", google_news = false, feeds = [
+      "https://feeds.feedburner.com/ndtvnews-world-news" ] },
   { name = "CNBC TV18", site = "cnbctv18.com", group = "All sections" },
   { name = "The Hindu", site = "thehindu.com", group = "All sections", feeds = [
       "https://www.thehindu.com/business/Economy/feeder/default.rss",
@@ -188,6 +191,61 @@ sources = [
       "https://www.cnbc.com/id/20910258/device/rss/rss.html",
       "https://www.cnbc.com/id/100727362/device/rss/rss.html" ] },
   { name = "ScanX Trade", site = "scanx.trade", group = "Company news" },
+]
+
+# Noise: headlines that never make the rundown are HIDDEN (not deleted). They are
+# counted by reason and shown with one click. Patterns are regular expressions,
+# case-insensitive. Checked in this order: page type, section, investment call,
+# technical, index move, then always_keep, then live/price, off-topic, too short.
+[noise]
+min_words = 5
+relevance_threshold = 0.25     # hide below this relevance score...
+min_not_picked = 150           # ...only once this many skipped headlines have been learned from
+
+# Checked after investment calls, technical lists and index moves: a match here
+# overrides the remaining rules (live/price, off-topic, too short).
+always_keep = ["\\bSEBI\\b", "\\bRBI\\b", "\\bMSCI\\b", "\\bFTSE\\b", "\\bindex (inclusion|rebalanc\\w*)\\b"]
+
+# Page types that are not news articles (matched in the link's path).
+url_paths = ["/slideshow/", "/liveblog/", "/live-blog/", "/live-updates/", "/videos/", "/video/",
+             "/photos/", "/photo/", "/photogallery/", "/web-stories/", "/webstories/", "/visualstories/",
+             "/podcast", "/sports/", "/sport/", "/cricket/", "/entertainment/", "/lifestyle/", "/movies/",
+             "/bollywood/", "/astrology/", "/horoscope/", "/marketstats/", "/stockpricequote/",
+             "/stock-price-quote/", "/quote/", "/quotes/", "/hub/"]
+
+# For these sites only links in these sections are kept.
+[noise.allowed_sections]
+"ndtv.com" = ["/world-news/", "/business/", "/economy/", "/markets/"]
+
+[noise.titles]
+investment_call = [
+  "\\bstocks? to (buy|sell|watch|bet on|add|accumulate)\\b", "\\btarget price\\b", "\\bprice target\\b",
+  "\\b(buy|sell|hold|accumulate|reduce)\\b.{0,40}\\btarget\\b", "\\b(top|best) (picks|stocks|bets|funds)\\b",
+  "\\bmultibagger\\b", "\\bshould you (buy|sell|invest|hold)\\b", "\\bwhere (should|to) (investors|you) (bet|invest)\\b",
+  "\\b(bull|bear) case\\b", "\\b\\d+% upside\\b", "\\bupside (of|potential)\\b",
+  "\\b(brokerages?|analysts?) (are )?(bullish|bearish|recommend)", "\\b(upgrades?|downgrades?)\\b.{0,30}\\b(to buy|to sell|to hold|rating)\\b",
+  "\\bnext bull run\\b", "\\bkey signals\\b", "\\bmarket outlook\\b", "\\bportfolio\\b",
+  "\\bfundamentals amid\\b", "^(stick to|bet on|avoid|book profits?)\\b", "\\b(experts?|analysts?) sees?\\b",
+]
+technical = [
+  "\\bRSI\\b", "\\bVWAPs?\\b", "\\bMACD\\b", "\\bmoving averages?\\b", "\\bbreakouts?\\b", "\\bsupport (level|zone)s?\\b",
+  "\\bresistance (level|zone)s?\\b", "\\bamong \\d+ stocks\\b", "\\b\\d+ stocks (that|showing|with|to)\\b", "\\bcandlestick\\b",
+  "\\bbollinger\\b", "\\bgolden cross\\b", "\\bopen interest\\b", "\\bORB\\b", "\\btechnical (view|outlook|chart)s?\\b",
+]
+index_move = [
+  "\\b(sensex|nifty|nifty ?50|bank nifty|nifty bank|midcap index|smallcap index|bse midcap|bse smallcap)\\b.{0,60}\\b(falls?|fell|rises?|rose|gains?|gained|drops?|dropped|slips?|slipped|jumps?|jumped|trades?|traded|ends?|ended|opens?|opened|closes?|closed|crash\\w*|rall\\w*|surge\\w*|tank\\w*|sheds?|climb\\w*|recover\\w*|pares?|extends?|snaps?|tumble\\w*|plunge\\w*|soar\\w*|edges?|flat|higher|lower|above|below|near|pts|points)\\b",
+  "^(stock markets?|indian shares|indian stocks|indian equities|equity markets?|benchmark indices|domestic markets?|d-street|dalal street)\\b.{0,60}\\b(gain|loss|pare|slip|fall|rise|rall|declin|trad|open|clos|end|eras|extend|snap|tumbl|plung|surg|recover)\\w*",
+  "\\b(opening|closing) bell\\b", "\\bpre-?market\\b", "\\bmarket wrap\\b", "\\bGIFT Nifty\\b",
+]
+live_or_price = [
+  "\\blive\\b", "\\b(price|rate|prices|rates) today\\b", "\\b(gold|silver|petrol|diesel) (rate|price)s? (in|on|today)\\b",
+]
+off_topic = [
+  "\\b(arrested|arrest of|murder\\w*|stabbed|rape[ds]?|kidnapp\\w*|shot dead|molest\\w*|drugs? worth|narcotics|gangster|dowry|lover)\\b",
+  "\\bfiring (outside|at)\\b", "\\bsexual abuse\\b",
+  "\\b(cricket|IPL 20\\d\\d|T20|ODI|NBA|NHL|NFL|MLB|basketball|football|soccer|tennis|hockey|olympics?|batsman|bowler|wicket|scores)\\b",
+  "\\b(actor|actress|Bollywood|box office|celebrity|influencer|web series|trailer|singer|rapper)\\b",
+  "\\b(reshares?|X post|viral|Instagram|netizens|trolls?)\\b", "\\b(horoscope|zodiac|recipe|weight loss|skincare)\\b",
 ]
 
 # Candidate score = sum of weights of matched terms (+ fno_bonus if an F&O
