@@ -135,7 +135,7 @@ Build each rundown in v2 and compare it with what you would have sent.
    or use the arrows (⤒ ⤓ move to the top or bottom of its tier group; ↑ ↓ step one place and cross into the next
    group at its edge). Click a headline to move it to a position number, another section or another tier.
    The preview shows the section exactly as it will export.
-5. **Save draft** whenever you stop. A colleague can then open the same date and click **Load saved version**.
+5. **Save Draft** (top right) whenever you stop. It shows an error if nothing has been added yet. A colleague can then open the same date and click **Load saved version**.
 6. **Export:** all checks must pass. Then copy the text into the Apps Script as today.
    - Click **Finalise and save** to record the day in past rundowns (`history.csv`) and `review_log.csv`.
 
