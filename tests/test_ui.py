@@ -39,7 +39,16 @@ def test_small_pieces():
     assert ui.relevance_html(None).endswith("n/a</span>") and "width:48px" in ui.relevance_html(1)
     assert "Uncategorised<b>2</b>" in ui.counts_html({"ECO": 1}, 2, "light")
     assert 'title="why"' in ui.stat_strip_html([("To Review", "138", "why")])
-    assert "Total<b>3</b>" in ui.summary_html({"ECO": 1, "INT": 2}, "light")
+    assert "INT</span><b>2</b>" in ui.summary_html({"ECO": 1, "INT": 2}, "light")
+
+
+def test_note_sheet_follows_the_export_text_exactly():
+    text = ("Daily Rundown: October 13, 2026\n\nECONOMY & CURRENT AFFAIRS:\nRBI keeps <repo> rate\n"
+            "https://tinyurl.com/a\n\nINTERNATIONAL:\nBrent steadies\nhttps://tinyurl.com/b\n")
+    html = ui.note_sheet_html(text)
+    assert html.count('class="title"') == 1 and html.count('class="head"') == 2
+    assert html.count('class="link"') == 2 and html.count('class="hl"') == 2
+    assert "ECONOMY &amp; CURRENT AFFAIRS:" in html and "&lt;repo&gt;" in html
 
 
 def test_kept_widget_keys_are_never_buttons():
