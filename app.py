@@ -381,8 +381,8 @@ def save_draft():
 counts = {s: sum(1 for it in items if it.include and it.section == s) for s in SECTIONS}
 uncategorised = sum(1 for it in items if it.include and it.section == UNCATEGORIZED)
 head_l, head_r = st.columns([8, 1.3], vertical_alignment="center")
-head_l.markdown(ui.title_html(f"Rundown for {day:%a, %d %b %Y}")
-                + '<div style="height:6px"></div>' + ui.counts_html(counts, uncategorised, MODE), unsafe_allow_html=True)
+head_l.markdown('<div class="rd-head">' + ui.title_html(f"Rundown for {day:%a, %d %b %Y}")
+                + ui.counts_html(counts, uncategorised, MODE) + "</div>", unsafe_allow_html=True)
 if head_r.button("Save Draft", disabled=not items):
     save_draft()
     st.rerun()
@@ -398,22 +398,25 @@ ss.messages = []
 
 # Tab bar kept in session state. st.tabs forgets the open tab whenever anything above it changes
 # (a message, a warning), which threw users back to tab 1; only the open tab is drawn.
-TABS = ["1. Fetch and Add", "2. Review", "3. Order", "4. Export"]
+TABS = ["Fetch and Add", "Review", "Order", "Export"]
 if "nav_next" in ss:                       # set by an action that should open another tab
     ss.nav = ss.pop("nav_next")
-ss.setdefault("nav", TABS[0])
-ss.setdefault("nav_last", ss.nav)
+if ss.get("nav") not in TABS:              # first run, or a name from an older version
+    ss.nav = TABS[0]
 
 
-def _keep_nav():
-    if not ss.get("nav"):                  # clicking the open tab again would otherwise clear it
-        ss.nav = ss.nav_last
-    ss.nav_last = ss.nav
+def _open_tab(name):
+    ss.nav = name
 
 
+# Four full-width buttons; the open tab is the primary (filled) one. Plain buttons rather than
+# st.tabs, which forgot the open tab when a message appeared above it, and rather than a
+# restyled segmented control, whose look depended on Streamlit's internal markup.
 with st.container(key="main_nav"):
-    st.segmented_control("Tab", TABS, key="nav", on_change=_keep_nav, label_visibility="collapsed")
-active = ss.nav or TABS[0]
+    for col, name in zip(st.columns(len(TABS), gap="small"), TABS):
+        col.button(name, key=f"tab_{TABS.index(name)}", on_click=_open_tab, args=(name,),
+                   type="primary" if ss.nav == name else "secondary")
+active = ss.nav
 
 
 def empty_state(text, sheet=False):
@@ -932,23 +935,27 @@ if active == TABS[3]:
             for e in errors:
                 st.write("• " + e)
         else:
-            st.success("All checks passed.")
-        n_l, n_r = st.columns([7, 5], gap="large")
+            st.markdown(ui.check_html("All checks passed."), unsafe_allow_html=True)
+        n_l, n_r = st.columns([56, 44], gap="large")
         with n_l:
             if errors:
                 st.markdown(ui.empty_html("The note appears here once the checks pass.", sheet=True), unsafe_allow_html=True)
             else:
-                with st.container(key="note_export"):
-                    st.code(clean, language=None)
+                st.markdown(ui.note_sheet_html(clean), unsafe_allow_html=True)
+                with st.expander("Plain Text to Copy"), st.container(key="note_export"):
+                    st.code(clean, language=None)   # exact export text, with the copy button
         with n_r, st.container(key="card_export"):
             st.markdown("### Section Summary")
             st.markdown(ui.summary_html({s: len(grouped.get(s, [])) for s in SECTIONS}, MODE), unsafe_allow_html=True)
-            st.caption("Copy this into the Apps Script as before. Nothing is sent from this app.")
-            st.download_button("Download Clean Text", clean, f"Rundown_{day:%Y-%m-%d}.txt", disabled=bool(errors))
+            st.markdown(ui.caption_rule_html("Copy this into the Apps Script as before. Nothing is sent from this app."),
+                        unsafe_allow_html=True)
+            st.download_button("Download Clean Text", clean, f"Rundown_{day:%Y-%m-%d}.txt", disabled=bool(errors),
+                               icon=":material/download:")
             st.download_button("Download Reference Text", ref, f"Rundown_reference_{day:%Y-%m-%d}.txt",
-                               disabled=bool(errors))
+                               disabled=bool(errors), icon=":material/download:")
             finalise = st.button("Finalise and Save", type="primary", disabled=bool(errors),
                                  help="Saves this rundown to past rundowns, the review log and the draft file.")
+            fin_msg = st.empty()          # the finalise result is shown here, inside the card
         if finalise and not errors:
             now = datetime.now(TZ)
             headings = {s: section_heading(s, day, CFG, quarter) for s in SECTIONS}
@@ -982,6 +989,7 @@ if active == TABS[3]:
                 note_update("history.csv", user, None)
                 ss.draft_meta = records.load_draft(body)
                 ss.ref_key += 1
-                st.success(f"Saved {len(new_rows)} headlines to past rundowns and the review log.")
+                fin_msg.markdown(ui.check_html(f"Saved {len(new_rows)} headlines to past rundowns and the review log."),
+                                 unsafe_allow_html=True)
             except (StoreError, ConflictError) as exc:
-                st.error(f"Saving failed, nothing partial is hidden from you: {exc}")
+                fin_msg.error(f"Saving failed, nothing partial is hidden from you: {exc}")
