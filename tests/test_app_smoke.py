@@ -84,7 +84,7 @@ def make_streamlit(state, pressed=()):
 
     def ctx(*a, **k):
         return _Ctx(st)
-    st.container = st.expander = st.popover = st.spinner = ctx
+    st.container = st.expander = st.popover = st.spinner = st.empty = ctx
     st.sidebar = _Ctx(st)
 
     def columns(spec, **k):
@@ -194,7 +194,7 @@ def base_state(**extra):
     return s
 
 
-TABS = ["1. Fetch and Add", "2. Review", "3. Order", "4. Export"]
+TABS = ["Fetch and Add", "Review", "Order", "Export"]
 
 
 @pytest.mark.parametrize("tab", TABS)
@@ -239,7 +239,44 @@ def test_export_valid_note_shows_title_and_sections(monkeypatch, tmp_path):
     st = run_app(monkeypatch, tmp_path, base_state(nav=TABS[3], rundown_items=items, candidates=None))
     codes = [a[0] for n, a, _ in st.calls if n == "code"]
     assert codes and codes[0].startswith("Daily Rundown: ") and "ECONOMY & CURRENT AFFAIRS:" in codes[0]
-    assert any(n == "success" and "All checks passed" in str(a[0]) for n, a, _ in st.calls)
+    html = " ".join(str(a[0]) for n, a, _ in st.calls if n == "markdown" and a)
+    assert "All checks passed." in html and 'class="rd-sheet"' in html and 'class="link">https://tinyurl.com/aa4' in html
+
+
+def test_finalise_still_saves_history(monkeypatch, tmp_path):
+    from core.models import Item
+    items = [Item("https://example.com/w", "RBI keeps repo rate unchanged", "https://tinyurl.com/aa4",
+                  section="ECO", tier="rbi_liquidity")]
+    st = run_app(monkeypatch, tmp_path, base_state(nav=TABS[3], rundown_items=items, candidates=None),
+                 pressed={"Finalise and Save"})
+    html = " ".join(str(a[0]) for n, a, _ in st.calls if n == "markdown" and a)
+    assert "Saved 1 headlines to past rundowns" in html
+    history = list(tmp_path.rglob("history.csv"))
+    assert history and "RBI keeps repo rate unchanged" in history[0].read_text(encoding="utf-8")
+
+
+def test_tab_bar_highlights_only_the_open_tab(monkeypatch, tmp_path):
+    seen = {}
+    st, mods = make_streamlit(base_state(nav="Order", candidates=None))
+    real = st.button
+
+    def button(label, *a, key=None, **k):
+        if key and key.startswith("tab_"):
+            seen[label] = k.get("type")
+        return real(label, *a, key=key, **k)
+    st.button = button
+    for name, mod in mods.items():
+        monkeypatch.setitem(sys.modules, name, mod)
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.syspath_prepend(str(ROOT))
+    runpy.run_path(str(ROOT / "app.py"), run_name="__main__")
+    assert seen == {"Fetch and Add": "secondary", "Review": "secondary", "Order": "primary", "Export": "secondary"}
+
+
+def test_old_numbered_tab_name_falls_back_to_first_tab(monkeypatch, tmp_path):
+    state = base_state(nav="3. Order", candidates=None)
+    run_app(monkeypatch, tmp_path, state)
+    assert state["nav"] == "Fetch and Add"
 
 
 def test_keep_left_excludes_the_other_headline(monkeypatch, tmp_path):
