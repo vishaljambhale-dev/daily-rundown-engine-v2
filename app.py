@@ -384,7 +384,7 @@ with st.container(key="page_head"):
     head_l, head_r = st.columns([7.4, 1.6], vertical_alignment="center")
     head_l.markdown('<div class="rd-head">' + ui.title_html(f"Rundown for {day:%a, %d %b %Y}")
                     + ui.counts_html(counts, uncategorised, MODE) + "</div>", unsafe_allow_html=True)
-    if head_r.button("Save Draft", type="primary", key="save_draft"):
+    if head_r.button("Save Draft", type="primary", key="save_draft", icon=":material/save:", width="stretch"):
         if items:
             save_draft()
             st.rerun()
@@ -419,7 +419,7 @@ def _open_tab(name):
 with st.container(key="main_nav"):
     for col, name in zip(st.columns(len(TABS), gap="small"), TABS):
         col.button(name, key=f"tab_{TABS.index(name)}", on_click=_open_tab, args=(name,),
-                   type="primary" if ss.nav == name else "secondary")
+                   type="primary" if ss.nav == name else "secondary", width="stretch")
 active = ss.nav
 
 
