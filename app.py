@@ -21,7 +21,7 @@ import pandas as pd
 import streamlit as st
 
 from core.order_widget import order_list
-from core import records
+from core import records, ui
 from core.classify import classify
 from core.config import all_sections, load_config, tiers_for
 from core.fno import FnoMatcher, parse_aliases_csv, parse_fno_csv
@@ -48,30 +48,13 @@ NOT_PICKED_PATH = f"{DATA}/not_picked.csv"        # candidates shown but not pic
 NOT_PICKED_COLS = ["date", "headline", "source"]
 DEFAULT_USER = CFG["app"].get("default_user") or CFG["app"]["users"][0]
 
-# Layout only: colours come from .streamlit/config.toml so light and dark both work.
-# Both old (class) and new (data-testid) Streamlit selectors are listed.
-st.markdown("""<style>
-.block-container, [data-testid="stMainBlockContainer"] {padding-top: 3rem; padding-bottom: 2rem;}
-[data-testid="stSidebarUserContent"] {padding-top: 1rem;}
-.stTabs [data-baseweb="tab-list"], [data-testid="stTabs"] [role="tablist"] {display: flex; width: 100%; gap: 0;}
-.stTabs [data-baseweb="tab"], [data-testid="stTabs"] [role="tab"] {flex: 1 1 0; justify-content: center; min-height: 3.25rem;}
-.stTabs [data-baseweb="tab"] p, [data-testid="stTabs"] [role="tab"] p {font-size: 1.05rem; font-weight: 600;}
-.stButton button, .stDownloadButton button, button[data-testid^="stBaseButton"] {width: 100%; min-height: 2.5rem; font-weight: 600;}
-[data-testid="stMetricValue"] {font-size: 1.5rem;}
-[data-testid="stMetricLabel"] p {font-size: 0.85rem;}
-h1 {font-size: 1.75rem !important; padding-top: 0 !important;}
-h2 {font-size: 1.35rem !important;}
-h3 {font-size: 1.1rem !important;}
-.arrow {height: 2.5rem; margin: 0; display: flex; align-items: center; justify-content: center;
-        font-size: 1.2rem; line-height: 1; opacity: 0.6;}
-[data-testid="stColumn"]:has(.arrow) [data-testid="stMarkdownContainer"],
-[data-testid="column"]:has(.arrow) [data-testid="stMarkdownContainer"] {margin-bottom: 0;}
-[data-testid="stColumn"]:has(.arrow) [data-testid="stElementContainer"],
-[data-testid="stColumn"]:has(.arrow) .element-container {margin-bottom: 0;}
-.st-key-main_nav [data-testid="stButtonGroup"], .st-key-main_nav [data-testid="stButtonGroup"] > div {width: 100%; display: flex;}
-.st-key-main_nav [data-testid="stButtonGroup"] button {flex: 1 1 0; min-height: 3.1rem;}
-.st-key-main_nav [data-testid="stButtonGroup"] button p {font-size: 1.05rem; font-weight: 600;}
-</style>""", unsafe_allow_html=True)
+# Look and feel from DESIGN.md (core/ui.py). Colours for widgets come from .streamlit/config.toml;
+# the stylesheet adds fonts, hairlines and the pieces Streamlit has no setting for.
+try:
+    MODE = ui.mode_of(st.context.theme.type)   # "light" or "dark", as chosen in the app menu
+except Exception:
+    MODE = "light"
+st.markdown(ui.stylesheet(MODE), unsafe_allow_html=True)
 
 
 def secret(name, default=""):
@@ -105,7 +88,7 @@ except StoreError as exc:
 
 # ---------------------------------------------------------------- state
 ss = st.session_state
-for _k in [k for k in ss if str(k).startswith(("win_", "show_hidden_", "cand_filter_", "order_sec_"))]:
+for _k in [k for k in ss if str(k).startswith(("win_", "show_hidden_", "cand_filter_", "order_sec_", "review_filter"))]:
     ss[_k] = ss[_k]   # Streamlit drops a widget's value when the widget is not drawn; this keeps it
 ss.setdefault("rundown_items", [])  # list[Item]; not "items" – that name is a SessionState method
 ss.setdefault("shas", {})           # path -> last-seen sha
@@ -202,8 +185,7 @@ def fmt_dt(iso: str) -> str:
 
 # ---------------------------------------------------------------- sidebar
 with st.sidebar:
-    st.header("Daily Rundown Engine")
-
+    st.markdown(ui.brand_html(), unsafe_allow_html=True)
     st.subheader("Rundown")
     st.caption("Prepared By")
     if not ss.editing_user:
@@ -236,7 +218,7 @@ with st.sidebar:
     if ss.get("day") != day:
         ss.day, ss["rundown_items"], ss.messages, ss.conflict = day, [], [], None
         ss.picked, ss.order_sel = set(), None
-        for k in ("draft_meta", "quarter_loaded", "candidates", "confirm_clear"):
+        for k in ("draft_meta", "quarter_loaded", "candidates", "confirm_clear", "inspect", "review_filter", "dup_kept"):
             ss.pop(k, None)
         bump()
     default_q = ss.get("quarter_loaded") or quarter_label(day, CFG["quarter"]["year_style"])
@@ -398,10 +380,9 @@ def save_draft():
 # ---------------------------------------------------------------- header
 counts = {s: sum(1 for it in items if it.include and it.section == s) for s in SECTIONS}
 uncategorised = sum(1 for it in items if it.include and it.section == UNCATEGORIZED)
-head_l, head_m, head_r = st.columns([5, 4, 1.2], vertical_alignment="center")
-head_l.title(f"Rundown for {day:%a, %d %b %Y}")
-head_m.markdown(" ".join(f":gray-badge[{s} **{n}**]" for s, n in counts.items())
-                + f" :gray-badge[Uncategorised **{uncategorised}**]")
+head_l, head_r = st.columns([8, 1.3], vertical_alignment="center")
+head_l.markdown(ui.title_html(f"Rundown for {day:%a, %d %b %Y}")
+                + '<div style="height:6px"></div>' + ui.counts_html(counts, uncategorised, MODE), unsafe_allow_html=True)
 if head_r.button("Save Draft", disabled=not items):
     save_draft()
     st.rerun()
@@ -409,7 +390,7 @@ if head_r.button("Save Draft", disabled=not items):
 closed = closed_reason(day, CFG)
 if closed:
     why = "a weekend" if closed == "weekend" else f"an NSE holiday ({closed})"
-    st.warning(f"{day:%a, %d %b %Y} is {why}. No rundown is sent on this day.")
+    st.info(f"{day:%a, %d %b %Y} is {why}. No rundown is sent on this day.")
 
 for kind, msg in ss.messages:
     getattr(st, kind)(msg)
@@ -434,6 +415,15 @@ with st.container(key="main_nav"):
     st.segmented_control("Tab", TABS, key="nav", on_change=_keep_nav, label_visibility="collapsed")
 active = ss.nav or TABS[0]
 
+
+def empty_state(text, sheet=False):
+    """Dashed box with the message, and a way back to tab 1."""
+    st.markdown(ui.empty_html(text, sheet=sheet), unsafe_allow_html=True)
+    _, g = st.columns([5, 1.6])
+    if g.button("Go to Fetch and Add", key=f"go_fetch_{active}"):
+        ss.nav_next = TABS[0]
+        st.rerun()
+
 if "candidates" not in ss:                 # loaded here so Export can use it without opening tab 1
     text = STORE.read_text(f"{DATA}/candidates/{day.isoformat()}.json")[0]
     ss.candidates = json.loads(text) if text else None
@@ -450,20 +440,39 @@ if active == TABS[0]:
     hours = (end - start).total_seconds() / 3600
     is_default = (start, end) == (d_start, d_end)
 
-    with st.container(border=True):
-        st.markdown("### News Window " + (":blue-badge[Default]" if is_default else ":orange-badge[Custom]"))
-        cols = st.columns([1.25, 0.9, 0.3, 1.25, 0.9, 0.9, 1.15, 1.3], vertical_alignment="bottom")
-        cols[0].date_input("From Date", key=f"{wk}_sd", format="DD/MM/YYYY")
-        cols[1].time_input("From Time", key=f"{wk}_st", step=timedelta(minutes=15))
-        cols[2].markdown('<div class="arrow">→</div>', unsafe_allow_html=True)
-        cols[3].date_input("To Date", key=f"{wk}_ed", format="DD/MM/YYYY")
-        cols[4].time_input("To Time", key=f"{wk}_et", step=timedelta(minutes=15))
-        cols[5].text_input("Span", value=(f"{hours:g} hour" + ("" if hours == 1 else "s")) if hours > 0 else "Invalid", disabled=True)
-        if cols[6].button("Reset to Default", disabled=is_default):
-            for k in ("sd", "st", "ed", "et"):
-                ss.pop(f"{wk}_{k}", None)
-            st.rerun()
-        if cols[7].button("Fetch Headlines", type="primary", disabled=hours <= 0):
+    cand = ss.candidates
+    has_cand = bool(cand and "sources_report" in cand)
+    span_txt = (f"{hours:g} hour" + ("" if hours == 1 else "s")) if hours > 0 else "Invalid"
+
+    with st.container(key="card_fetch"):
+        s_l, s_w, s_c, s_f = st.columns([6.2, 1.5, 1.5, 1.6], vertical_alignment="center")
+        if has_cand:
+            age, is_old = fetch_age(cand.get("fetched_at", ""), datetime.now(TZ))
+            bold = (f"Fetched by {cand.get('fetched_by', '–')} at {cand.get('fetched_at', '')[11:16]} IST"
+                    + (f" ({age})" if age else ""))
+            rest = f"for {fmt_dt(cand['window_start'])} → {fmt_dt(cand['window_end'])}."
+            if is_old:
+                rest += " This list may be out of date. Select Fetch Headlines for newer ones."
+            s_l.markdown(ui.status_html(bold, rest, "stale" if is_old else "fresh", MODE), unsafe_allow_html=True)
+        else:
+            s_l.markdown(ui.status_html("", f"Nothing fetched yet. Window {fmt_dt(start.isoformat())} → "
+                                            f"{fmt_dt(end.isoformat())} · {span_txt}.", "none", MODE), unsafe_allow_html=True)
+        with s_w.popover(f"Window: {'Default' if is_default else 'Custom'}"):
+            st.markdown("### News Window")
+            w1, w2 = st.columns(2)
+            w1.date_input("From Date", key=f"{wk}_sd", format="DD/MM/YYYY")
+            w2.time_input("From Time", key=f"{wk}_st", step=timedelta(minutes=15))
+            w3, w4 = st.columns(2)
+            w3.date_input("To Date", key=f"{wk}_ed", format="DD/MM/YYYY")
+            w4.time_input("To Time", key=f"{wk}_et", step=timedelta(minutes=15))
+            st.caption(f"Span: {span_txt}.")
+            if st.button("Reset to Default", disabled=is_default, key="reset_window"):   # key must not start with win_
+                for k in ("sd", "st", "ed", "et"):
+                    ss.pop(f"{wk}_{k}", None)
+                st.rerun()
+        if has_cand and s_c.button("Clear Fetched List", key="clear_fetch_ask"):
+            ss.confirm_clear = True
+        if s_f.button("Fetch Headlines", type="primary", disabled=hours <= 0):
             with st.spinner(f"Reading {len(CFG['fetch']['sources'])} sources…"):
                 result = fetch_candidates(
                     CFG, start, end, recent(), MATCHER,
@@ -486,27 +495,17 @@ if active == TABS[0]:
                 bump()
             st.rerun()
 
-    cand = ss.candidates
-
-    with st.container(border=True):
-        if not cand or "sources_report" not in cand:
-            st.markdown("### Candidates")
-            st.caption("Nothing fetched for this date yet. Check the news window and select Fetch Headlines.")
-        else:
+        if has_cand:
             c = cand["counts"]
             left_out = c["outside_window"] + c["sent_recently"] + c["duplicate_link"] + c["video_or_live"]
-            h_l, h_r = st.columns([7, 2], vertical_alignment="center")
-            h_l.markdown("### Fetch Summary")
-            if h_r.button("Clear Fetched List", key="clear_fetch_ask"):
-                ss.confirm_clear = True
-            age, is_old = fetch_age(cand.get("fetched_at", ""), datetime.now(TZ))
-            stamp = (f"**Fetched by {cand.get('fetched_by', '–')} at {cand.get('fetched_at', '')[11:16]} IST**"
-                     + (f" ({age})" if age else "")
-                     + f" for {fmt_dt(cand['window_start'])} → {fmt_dt(cand['window_end'])}.")
-            if is_old:
-                st.warning(stamp + " This list may be out of date. Select Fetch Headlines for newer ones.")
-            else:
-                st.markdown(stamp)
+            st.markdown(ui.stat_strip_html([
+                ("Sources Read", f"{c['sources'] - c['sources_failed']} of {c['sources']}", ""),
+                ("Headlines Found", f"{c['read']:,}", ""),
+                ("In Window", f"{c['in_window']:,}", ""),
+                ("To Review", f"{c['stories']:,}", "Stories left after noise is hidden and identical stories are grouped."),
+                ("Hidden as Noise", f"{c.get('hidden', 0):,}", "Shown with Show Hidden Headlines below."),
+                ("Grouped Together", f"{c['grouped_away']:,}", "Reworded versions of a story already shown."),
+            ]), unsafe_allow_html=True)
             if ss.get("confirm_clear"):
                 st.warning("This removes the saved list for this date for everyone. Headlines already added to Review stay. "
                            "Skipped headlines from this list will not be recorded for training when you finalise.")
@@ -526,14 +525,6 @@ if active == TABS[0]:
                 if n.button("Cancel", key="clear_fetch_no"):
                     ss.pop("confirm_clear", None)
                     st.rerun()
-            m = st.columns(6)
-            m[0].metric("Sources Read", f"{c['sources'] - c['sources_failed']} of {c['sources']}")
-            m[1].metric("Headlines Found", f"{c['read']:,}")
-            m[2].metric("In Window", f"{c['in_window']:,}")
-            m[3].metric("To Review", f"{c['stories']:,}", help="Stories left after noise is hidden and identical stories are grouped.")
-            m[4].metric("Hidden as Noise", f"{c.get('hidden', 0):,}", help="Shown with Show Hidden Headlines below.")
-            m[5].metric("Grouped Together", f"{c['grouped_away']:,}",
-                        help="Reworded versions of a story already shown. See them under All Versions.")
             if cand["errors"]:
                 st.warning(f"{len(cand['errors'])} source route(s) could not be read. Other sources are unaffected. "
                            "Details under Source Details.")
@@ -548,21 +539,22 @@ if active == TABS[0]:
                 for e in cand["errors"]:
                     st.caption(f"{e['source']} ({e['route']}): {e['reason']}.")
 
-    if cand and "sources_report" in cand:
-        with st.container(border=True):
+    if has_cand:
+        left_col, right_col = st.columns([8, 4], gap="medium")
+        with left_col, st.container(key="card_cands"):
             have = {it.source_url for it in items}
             everything = [x for x in cand["candidates"] if x["url"] not in have]
             hidden_pool = [x for x in everything if x.get("hidden")]
             pool = [x for x in everything if not x.get("hidden")]
 
-            hdr_l, hdr_m, hdr_r = st.columns([2, 5, 2], vertical_alignment="center")
+            hdr_l, hdr_r = st.columns([5, 3], vertical_alignment="center")
             show_hidden = hdr_r.toggle(f"Show Hidden Headlines ({len(hidden_pool)})", key=f"show_hidden_{ss.ver}")
             base = hidden_pool if show_hidden else pool
             sec_counts = {s: sum(1 for x in base if x.get("section") == s) for s in SECTIONS}
             sec_counts["Uncategorised"] = sum(1 for x in base if x.get("section") == UNCATEGORIZED)
             options = ["All"] + SECTIONS + ["Uncategorised"]
             hdr_l.markdown(f"### {'Hidden Headlines' if show_hidden else 'Candidates'} ({len(base)})")
-            choice = hdr_m.segmented_control(
+            choice = st.segmented_control(
                 "Show", options, default="All", key=f"cand_filter_{ss.ver}", label_visibility="collapsed",
                 format_func=lambda o: f"All {len(base)}" if o == "All" else f"{o} {sec_counts[o]}")
             choice = choice or "All"
@@ -595,13 +587,14 @@ if active == TABS[0]:
                 p = x.get("published_ist")
                 return datetime.fromisoformat(p).strftime("%d %b %H:%M") if p else "–"
 
+            before = set(ss.picked)
             if not view:
                 st.caption("No headlines to show. Everything here is already in today's list, or the filter hides it.")
             else:
                 rows = []
                 for x in view:
                     r = {"add": x["url"] in ss.picked, "section": x.get("section", UNCATEGORIZED), "headline": x["title"],
-                         "source": x["source"], "also_in": ", ".join(v["source"] for v in x.get("versions", [])),
+                         "source": x["source"] + (f" +{len(x['versions'])}" if x.get("versions") else ""),
                          "published": published(x),
                          "relevance": None if x.get("relevance") is None else round(100 * x["relevance"]),
                          "fno": x.get("fno_symbol", ""), "note": note(x), "url": x["url"]}
@@ -613,9 +606,8 @@ if active == TABS[0]:
                     "add": st.column_config.CheckboxColumn("Add", width="small"),
                     "section": st.column_config.TextColumn("Section", width="small"),
                     "headline": st.column_config.TextColumn("Headline", width="large"),
-                    "source": st.column_config.TextColumn("Source", width="medium"),
-                    "also_in": st.column_config.TextColumn("Also In", width="medium",
-                                                           help="Other sources carrying the same story."),
+                    "source": st.column_config.TextColumn("Source", width="medium",
+                                                          help="+N: other sources carrying the same story. See them in the Story Inspector."),
                     "published": st.column_config.TextColumn("Published (IST)", width="small"),
                     "relevance": st.column_config.ProgressColumn(
                         "Relevance", min_value=0, max_value=100, format="%d%%", width="small",
@@ -652,10 +644,14 @@ if active == TABS[0]:
                     for row in vedit.itertuples():
                         (ss.picked.add if row.add else ss.picked.discard)(row.url)
 
+            newly = ss.picked - before
+            if newly:                       # the row just ticked is the one shown in the Story Inspector
+                ss.inspect = sorted(newly)[0]
+
             all_versions = [v for x in everything for v in x.get("versions", [])]
             titles = {x["url"]: x["title"] for x in everything} | {v["url"]: v["title"] for v in all_versions}
             chosen = [u for u in ss.picked if u in titles]
-            f_l, f_m, f_r = st.columns([5, 1.3, 1.6], vertical_alignment="center")
+            f_l, f_m, f_r = st.columns([4, 1.6, 1.8], vertical_alignment="center")
             f_l.caption(f"{len(chosen)} selected across all filters.")
             if f_m.button("Clear Selection", disabled=not chosen):
                 ss.picked = set()
@@ -665,6 +661,17 @@ if active == TABS[0]:
                 add_entries([{"url": u, "headline": titles[u], "origin": "candidate"} for u in chosen])
                 ss.picked = set()
                 st.rerun()
+        with right_col, st.container(key="card_inspect"):
+            st.markdown("### Story Inspector")
+            lead_of = {x["url"]: x for x in everything}
+            lead_of |= {v["url"]: x for x in everything for v in x.get("versions", [])}
+            x = lead_of.get(ss.get("inspect"))
+            if x:
+                st.markdown(ui.inspector_html(x, tier_label(CFG, x.get("tier") or "other"),
+                                              REASON_LABELS.get(x.get("hidden"), x.get("hidden") or ""),
+                                              published, MODE), unsafe_allow_html=True)
+            else:
+                st.caption("Tick a headline to see its grouped versions, suggested tier and source here.")
 
     with st.expander("Add Links by Hand"):
         pasted = st.text_area("Links", height=150, placeholder="One link per line: Telegram picks, TabCopy output or any other links")
@@ -676,76 +683,142 @@ if active == TABS[0]:
 # ---------------------------------------------------------------- 2. review
 if active == TABS[1]:
     if not items:
-        st.info("Add headlines on the Fetch and Add tab first.")
+        empty_state("Add headlines on the Fetch and Add tab first.")
     else:
-        df = pd.DataFrame([{
-            "id": it.id, "include": it.include, "section": it.section, "tier": it.tier,
-            "headline": it.headline, "F&O": it.fno_symbol, "flags": ", ".join(it.flags),
-            "conf": round(100 * it.confidence), "short_url": it.short_url, "source_url": it.source_url,
-        } for it in items]).set_index("id")
-        edited = st.data_editor(
-            df, key=f"review_{ss.ver}", height=560,
-            disabled=["flags", "conf", "short_url", "source_url"],
-            column_config={
-                "include": st.column_config.CheckboxColumn("Include", width="small"),
-                "section": st.column_config.SelectboxColumn("Section", options=SECTIONS + [UNCATEGORIZED], required=True),
-                "tier": st.column_config.SelectboxColumn("Tier", options=ALL_TIERS, required=True),
-                "headline": st.column_config.TextColumn("Headline", width="large"),
-                "F&O": st.column_config.TextColumn("F&O", width="small"),
-                "flags": st.column_config.TextColumn("Flags"),
-                "conf": st.column_config.ProgressColumn("Confidence", min_value=0, max_value=100, format="%d%%"),
-                "short_url": st.column_config.LinkColumn("Short Link"),
-                "source_url": st.column_config.LinkColumn("Source Link"),
-            })
-        by_id = {it.id: it for it in items}
-        changed = False
-        for iid, row in edited.iterrows():
-            it, orig = by_id[iid], df.loc[iid]
-            if bool(row["include"]) != bool(orig["include"]):
-                it.include, changed = bool(row["include"]), True
-            if row["section"] != orig["section"]:
-                it.section, it.position, changed = row["section"], 10**6, True   # goes to the end
-                if it.tier not in tiers_for(CFG, it.section):
-                    it.tier = "other"
-            if row["tier"] != orig["tier"]:
-                it.tier, changed = (row["tier"] if row["tier"] in tiers_for(CFG, it.section) else "other"), True
-            head = (row["headline"] or "").strip()
-            if head != (orig["headline"] or ""):
-                it.headline, changed = head, True
-                if head:
-                    it.drop_flag("action_required")
-                    if MATCHER and not it.fno_symbol:
-                        it.fno_symbol = MATCHER.match(head)
-            new_fno = (row["F&O"] or "").strip().upper()
-            if new_fno != (orig["F&O"] or ""):
-                it.fno_symbol, changed = new_fno, True
-        if changed:
-            bump()      # keeps the Order tab and this table in step
-            st.rerun()
+        # Duplicates first, so flags and counts below are current. A pair stops counting once one side
+        # is excluded, or once Keep Both is chosen for it.
+        kept_pairs = ss.setdefault("dup_kept", set())
+        dups = [(a, b, r) for a, b, r in refresh_duplicate_flags(items, CFG)
+                if a.include and b.include and frozenset((a.id, b.id)) not in kept_pairs]
+        dup_ids = {it.id for a, b, _ in dups for it in (a, b)}
+        for it in items:
+            if "possible_duplicate" in it.flags and it.id not in dup_ids:
+                it.drop_flag("possible_duplicate")
 
-        r_l, r_m, r_r = st.columns([5, 1.6, 1.4], vertical_alignment="center")
-        r_l.caption("A headline moved to another section goes to the end of its tier group there.")
-        todo = [it for it in items if it.headline and it.section == UNCATEGORIZED]
-        if r_m.button(f"Categorise {len(todo)} Remaining", disabled=not todo):
-            run_classify(todo)
-            reset_order()
-            bump()
-            st.rerun()
-        if r_r.button("Re-categorise All", help="Overwrites the sections and tiers you changed."):
-            run_classify([it for it in items if it.headline])
-            reset_order()
-            bump()
-            st.rerun()
-        dups = refresh_duplicate_flags(items, CFG)
-        if dups:
-            with st.expander(f"Possible Duplicates ({len(dups)})"):
+        def needs_action(it):
+            return not it.headline or "action_required" in it.flags
+
+        filters = {
+            "Needs Attention": lambda it: (needs_action(it) or it.section == UNCATEGORIZED
+                                           or "possible_duplicate" in it.flags or "low_confidence" in it.flags),
+            "All": lambda it: True,
+            "Action Required": needs_action,
+            "Duplicates": lambda it: "possible_duplicate" in it.flags,
+            "Low Confidence": lambda it: "low_confidence" in it.flags,
+        }
+        f_counts = {k: sum(1 for it in items if f(it)) for k, f in filters.items()}
+        if "review_filter" not in ss:
+            ss.review_filter = "Needs Attention" if f_counts["Needs Attention"] else "All"
+
+        def _keep_filter():
+            if not ss.get("review_filter"):
+                ss.review_filter = "All"
+
+        with st.container(key="card_review"):
+            rf_l, rf_r = st.columns([7, 3], vertical_alignment="center")
+            rf_l.segmented_control("Show", list(filters), key="review_filter", on_change=_keep_filter,
+                                   format_func=lambda k: f"{k} {f_counts[k]}", label_visibility="collapsed")
+            rf_r.caption("Pinned to top: resolve flagged items before ordering.")
+            filt = ss.get("review_filter") or "All"
+
+            if dups and filt in ("Needs Attention", "Duplicates", "All"):
+                st.markdown(f"### Possible Duplicates ({len(dups)})")
+                st.caption("Keep Left or Keep Right unticks Include on the other headline. Nothing is deleted.")
                 for a, b, r in dups:
-                    st.write(f"{r:.0%} · {a.headline}  ↔  {b.headline}")
+                    d_l, d1, d2, d3 = st.columns([6, 1.3, 1.3, 1.3], vertical_alignment="center")
+                    d_l.markdown(ui.dup_html(r, a.headline, ui.domain(a.source_url), b.headline, ui.domain(b.source_url)),
+                                 unsafe_allow_html=True)
+                    pair = f"{a.id}_{b.id}"
+                    if d1.button("Keep Left", key=f"dupL_{pair}"):
+                        b.include = False
+                        bump()
+                        st.rerun()
+                    if d2.button("Keep Right", key=f"dupR_{pair}"):
+                        a.include = False
+                        bump()
+                        st.rerun()
+                    if d3.button("Keep Both", key=f"dupB_{pair}"):
+                        kept_pairs.add(frozenset((a.id, b.id)))
+                        bump()
+                        st.rerun()
+
+            def rank(it):     # flagged rows pinned to the top, original order otherwise
+                if needs_action(it):
+                    return 0
+                if "possible_duplicate" in it.flags:
+                    return 1
+                if it.section == UNCATEGORIZED or "low_confidence" in it.flags:
+                    return 2
+                return 3
+
+            view = sorted((it for it in items if filters[filt](it)), key=rank)
+            if not view:
+                st.caption("Nothing needs attention. Select All to see every headline." if filt == "Needs Attention"
+                           else "No headlines match this filter.")
+            else:
+                df = pd.DataFrame([{
+                    "id": it.id, "include": it.include, "section": it.section, "tier": it.tier,
+                    "headline": it.headline, "F&O": it.fno_symbol, "flags": ", ".join(it.flags),
+                    "conf": round(100 * it.confidence), "short_url": it.short_url, "source_url": it.source_url,
+                } for it in view]).set_index("id")
+                edited = st.data_editor(
+                    df, key=f"review_{ss.ver}_{filt}", height=min(560, 40 + 35 * len(df)),
+                    disabled=["flags", "conf", "short_url", "source_url"],
+                    column_config={
+                        "include": st.column_config.CheckboxColumn("Include", width="small"),
+                        "section": st.column_config.SelectboxColumn("Section", options=SECTIONS + [UNCATEGORIZED], required=True),
+                        "tier": st.column_config.SelectboxColumn("Tier", options=ALL_TIERS, required=True),
+                        "headline": st.column_config.TextColumn("Headline", width="large"),
+                        "F&O": st.column_config.TextColumn("F&O", width="small"),
+                        "flags": st.column_config.TextColumn("Flags"),
+                        "conf": st.column_config.ProgressColumn("Confidence", min_value=0, max_value=100, format="%d%%"),
+                        "short_url": st.column_config.LinkColumn("Short Link"),
+                        "source_url": st.column_config.LinkColumn("Source Link"),
+                    })
+                by_id = {it.id: it for it in items}
+                changed = False
+                for iid, row in edited.iterrows():
+                    it, orig = by_id[iid], df.loc[iid]
+                    if bool(row["include"]) != bool(orig["include"]):
+                        it.include, changed = bool(row["include"]), True
+                    if row["section"] != orig["section"]:
+                        it.section, it.position, changed = row["section"], 10**6, True   # goes to the end
+                        if it.tier not in tiers_for(CFG, it.section):
+                            it.tier = "other"
+                    if row["tier"] != orig["tier"]:
+                        it.tier, changed = (row["tier"] if row["tier"] in tiers_for(CFG, it.section) else "other"), True
+                    head = (row["headline"] or "").strip()
+                    if head != (orig["headline"] or ""):
+                        it.headline, changed = head, True
+                        if head:
+                            it.drop_flag("action_required")
+                            if MATCHER and not it.fno_symbol:
+                                it.fno_symbol = MATCHER.match(head)
+                    new_fno = (row["F&O"] or "").strip().upper()
+                    if new_fno != (orig["F&O"] or ""):
+                        it.fno_symbol, changed = new_fno, True
+                if changed:
+                    bump()      # keeps the Order tab and this table in step
+                    st.rerun()
+
+            r_l, r_m, r_r = st.columns([5, 1.6, 1.4], vertical_alignment="center")
+            r_l.caption("A headline moved to another section goes to the end of its tier group there.")
+            todo = [it for it in items if it.headline and it.section == UNCATEGORIZED]
+            if r_m.button(f"Categorise {len(todo)} Remaining", disabled=not todo):
+                run_classify(todo)
+                reset_order()
+                bump()
+                st.rerun()
+            if r_r.button("Re-categorise All", help="Overwrites the sections and tiers you changed."):
+                run_classify([it for it in items if it.headline])
+                reset_order()
+                bump()
+                st.rerun()
 
 # ---------------------------------------------------------------- 3. order
 if active == TABS[2]:
     if not items:
-        st.info("Add headlines on the Fetch and Add tab first.")
+        empty_state("Add headlines on the Fetch and Add tab first.")
     else:
         grouped = normalize_sections(items, CFG)
         shown = SECTIONS + ([UNCATEGORIZED] if grouped.get(UNCATEGORIZED) else [])
@@ -762,7 +835,7 @@ if active == TABS[2]:
 
         sec_items = grouped.get(sec, [])
         by_id = {it.id: it for it in items}
-        left, right = st.columns([7, 3])
+        left, right = st.columns([7, 5], gap="medium")
         with left:
             tier_keys = tiers_for(CFG, sec)
             key = f"order_{sec}_{ss.ver}"
@@ -803,7 +876,7 @@ if active == TABS[2]:
 
         with right:
             sel = by_id.get(ss.order_sel)
-            with st.container(border=True):
+            with st.container(key="card_selected"):
                 st.markdown("### Selected Headline")
                 if not sel or sel not in sec_items:
                     st.caption("Click a headline in the list to move it to a position, another section or another tier.")
@@ -839,7 +912,7 @@ if active == TABS[2]:
                             bump()
                             st.rerun()
             if sec in SECTIONS and sec_items:
-                with st.container(border=True):
+                with st.container(key="note_preview"):
                     st.markdown(f"### Preview · {sec}")
                     with st.container(height=300, border=False):
                         st.code(render_clean({sec: sec_items}, day, CFG, quarter, title=False), language=None, wrap_lines=True)
@@ -847,59 +920,68 @@ if active == TABS[2]:
 # ---------------------------------------------------------------- 4. export
 if active == TABS[3]:
     if not items:
-        st.info("Add headlines on the Fetch and Add tab first.")
+        empty_state("No note yet. Add and categorise headlines first.", sheet=True)
     else:
         errors = validate(items, CFG)
         grouped = normalize_sections(items, CFG)
         grouped = {s: v for s, v in grouped.items() if s in SECTIONS}
+        clean = "" if errors else render_clean(grouped, day, CFG, quarter)
+        ref = "" if errors else render_reference(grouped, day, CFG, user, quarter)
         if errors:
             st.error("Fix these before exporting:")
             for e in errors:
                 st.write("• " + e)
         else:
             st.success("All checks passed.")
-            clean = render_clean(grouped, day, CFG, quarter)
-            ref = render_reference(grouped, day, CFG, user, quarter)
-            e_l, e_1, e_2, e_3 = st.columns([3, 1.6, 1.8, 1.5], vertical_alignment="center")
-            e_l.caption("Copy this into the Apps Script as before. Nothing is sent from this app.")
-            e_1.download_button("Download Clean Text", clean, f"Rundown_{day:%Y-%m-%d}.txt")
-            e_2.download_button("Download Reference Text", ref, f"Rundown_reference_{day:%Y-%m-%d}.txt")
-            finalise = e_3.button("Finalise and Save", type="primary",
-                                  help="Saves this rundown to past rundowns, the review log and the draft file.")
-            st.code(clean, language=None)
-            if finalise:
-                now = datetime.now(TZ)
-                headings = {s: section_heading(s, day, CFG, quarter) for s in SECTIONS}
-                new_rows = records.history_rows(grouped, day, headings, user)
-                try:
-                    append_style_write(
-                        f"{DATA}/history.csv",
-                        lambda t: records.write_csv(records.replace_day(records.read_csv(t), day, new_rows),
-                                                    records.HISTORY_COLS),
-                        f"History {day} by {user}")
-                    append_style_write(
-                        f"{DATA}/review_log.csv",
-                        lambda t: records.write_csv(records.read_csv(t) + records.review_rows(items, day, user, now),
-                                                    records.REVIEW_COLS),
-                        f"Review log {day} by {user}")
-                    if ss.get("candidates") and "candidates" in ss.candidates:
-                        used = {it.source_url for it in items}
-                        skipped = []
-                        for x in ss.candidates["candidates"]:
-                            group_urls = {x["url"]} | {v["url"] for v in x.get("versions", [])}
-                            if not x.get("hidden") and not (group_urls & used):
-                                skipped.append({"date": day.isoformat(), "headline": x["title"], "source": x["source"]})
-                        if skipped:
-                            append_style_write(
-                                NOT_PICKED_PATH,
-                                lambda t: records.write_csv([r for r in records.read_csv(t) if r.get("date") != day.isoformat()]
-                                                            + skipped, NOT_PICKED_COLS),
-                                f"Not picked {day} by {user}")
-                    body = records.dump_draft(items, day, user, now, quarter, finalised=True)
-                    write(dpath, body, f"Finalised {day} by {user}", force=True)
-                    note_update("history.csv", user, None)
-                    ss.draft_meta = records.load_draft(body)
-                    ss.ref_key += 1
-                    st.success(f"Saved {len(new_rows)} headlines to past rundowns and the review log.")
-                except (StoreError, ConflictError) as exc:
-                    st.error(f"Saving failed, nothing partial is hidden from you: {exc}")
+        n_l, n_r = st.columns([7, 5], gap="large")
+        with n_l:
+            if errors:
+                st.markdown(ui.empty_html("The note appears here once the checks pass.", sheet=True), unsafe_allow_html=True)
+            else:
+                with st.container(key="note_export"):
+                    st.code(clean, language=None)
+        with n_r, st.container(key="card_export"):
+            st.markdown("### Section Summary")
+            st.markdown(ui.summary_html({s: len(grouped.get(s, [])) for s in SECTIONS}, MODE), unsafe_allow_html=True)
+            st.caption("Copy this into the Apps Script as before. Nothing is sent from this app.")
+            st.download_button("Download Clean Text", clean, f"Rundown_{day:%Y-%m-%d}.txt", disabled=bool(errors))
+            st.download_button("Download Reference Text", ref, f"Rundown_reference_{day:%Y-%m-%d}.txt",
+                               disabled=bool(errors))
+            finalise = st.button("Finalise and Save", type="primary", disabled=bool(errors),
+                                 help="Saves this rundown to past rundowns, the review log and the draft file.")
+        if finalise and not errors:
+            now = datetime.now(TZ)
+            headings = {s: section_heading(s, day, CFG, quarter) for s in SECTIONS}
+            new_rows = records.history_rows(grouped, day, headings, user)
+            try:
+                append_style_write(
+                    f"{DATA}/history.csv",
+                    lambda t: records.write_csv(records.replace_day(records.read_csv(t), day, new_rows),
+                                                records.HISTORY_COLS),
+                    f"History {day} by {user}")
+                append_style_write(
+                    f"{DATA}/review_log.csv",
+                    lambda t: records.write_csv(records.read_csv(t) + records.review_rows(items, day, user, now),
+                                                records.REVIEW_COLS),
+                    f"Review log {day} by {user}")
+                if ss.get("candidates") and "candidates" in ss.candidates:
+                    used = {it.source_url for it in items}
+                    skipped = []
+                    for x in ss.candidates["candidates"]:
+                        group_urls = {x["url"]} | {v["url"] for v in x.get("versions", [])}
+                        if not x.get("hidden") and not (group_urls & used):
+                            skipped.append({"date": day.isoformat(), "headline": x["title"], "source": x["source"]})
+                    if skipped:
+                        append_style_write(
+                            NOT_PICKED_PATH,
+                            lambda t: records.write_csv([r for r in records.read_csv(t) if r.get("date") != day.isoformat()]
+                                                        + skipped, NOT_PICKED_COLS),
+                            f"Not picked {day} by {user}")
+                body = records.dump_draft(items, day, user, now, quarter, finalised=True)
+                write(dpath, body, f"Finalised {day} by {user}", force=True)
+                note_update("history.csv", user, None)
+                ss.draft_meta = records.load_draft(body)
+                ss.ref_key += 1
+                st.success(f"Saved {len(new_rows)} headlines to past rundowns and the review log.")
+            except (StoreError, ConflictError) as exc:
+                st.error(f"Saving failed, nothing partial is hidden from you: {exc}")
