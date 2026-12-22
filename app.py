@@ -380,12 +380,16 @@ def save_draft():
 # ---------------------------------------------------------------- header
 counts = {s: sum(1 for it in items if it.include and it.section == s) for s in SECTIONS}
 uncategorised = sum(1 for it in items if it.include and it.section == UNCATEGORIZED)
-head_l, head_r = st.columns([8, 1.3], vertical_alignment="center")
-head_l.markdown('<div class="rd-head">' + ui.title_html(f"Rundown for {day:%a, %d %b %Y}")
-                + ui.counts_html(counts, uncategorised, MODE) + "</div>", unsafe_allow_html=True)
-if head_r.button("Save Draft", disabled=not items):
-    save_draft()
-    st.rerun()
+with st.container(key="page_head"):
+    head_l, head_r = st.columns([7.4, 1.6], vertical_alignment="center")
+    head_l.markdown('<div class="rd-head">' + ui.title_html(f"Rundown for {day:%a, %d %b %Y}")
+                    + ui.counts_html(counts, uncategorised, MODE) + "</div>", unsafe_allow_html=True)
+    if head_r.button("Save Draft", type="primary", key="save_draft"):
+        if items:
+            save_draft()
+            st.rerun()
+        # shown just below the header by the message loop that follows
+        ss.messages.append(("error", "Nothing to save yet. Add headlines on Fetch and Add, then save the draft."))
 
 closed = closed_reason(day, CFG)
 if closed:
@@ -409,9 +413,9 @@ def _open_tab(name):
     ss.nav = name
 
 
-# Four full-width buttons; the open tab is the primary (filled) one. Plain buttons rather than
-# st.tabs, which forgot the open tab when a message appeared above it, and rather than a
-# restyled segmented control, whose look depended on Streamlit's internal markup.
+# Four full-width buttons drawn as underlined tabs (core/ui.py); the open tab is the primary one.
+# Buttons rather than st.tabs, which forgot the open tab when a message appeared above it. If the
+# styling ever fails to apply they still work, they just look like plain buttons.
 with st.container(key="main_nav"):
     for col, name in zip(st.columns(len(TABS), gap="small"), TABS):
         col.button(name, key=f"tab_{TABS.index(name)}", on_click=_open_tab, args=(name,),
@@ -420,12 +424,8 @@ active = ss.nav
 
 
 def empty_state(text, sheet=False):
-    """Dashed box with the message, and a way back to tab 1."""
+    """Dashed box with the message. The tab bar above is the way to other tabs."""
     st.markdown(ui.empty_html(text, sheet=sheet), unsafe_allow_html=True)
-    _, g = st.columns([5, 1.6])
-    if g.button("Go to Fetch and Add", key=f"go_fetch_{active}"):
-        ss.nav_next = TABS[0]
-        st.rerun()
 
 if "candidates" not in ss:                 # loaded here so Export can use it without opening tab 1
     text = STORE.read_text(f"{DATA}/candidates/{day.isoformat()}.json")[0]
