@@ -94,15 +94,15 @@ button[data-testid="stBaseButton-secondary"]:hover {{border-color: var(--ink-3);
 button:disabled {{color: var(--ink-4) !important;}}
 button:focus-visible {{outline: 2px solid var(--primary) !important; outline-offset: 2px;}}
 
-/* tab bar: full width, underline, no pills */
-.st-key-main_nav {{border-bottom: 1px solid var(--border-hairline); margin: 4px 0 8px 0;}}
-.st-key-main_nav [data-testid="stButtonGroup"], .st-key-main_nav [data-testid="stButtonGroup"] > div {{width: 100%; display: flex; gap: 0;}}
-.st-key-main_nav [data-testid="stButtonGroup"] button {{flex: 1 1 0; min-height: 44px; border: 0 !important; border-radius: 0 !important;
-  background: transparent !important; color: var(--ink-3) !important; border-bottom: 2px solid transparent !important; margin-bottom: -1px;}}
-.st-key-main_nav [data-testid="stButtonGroup"] button p {{font-size: 14px; font-weight: 500;}}
-.st-key-main_nav button[data-testid="stBaseButton-segmented_controlActive"] {{color: var(--ink-1) !important;
-  border-bottom-color: var(--primary) !important;}}
-.st-key-main_nav button[data-testid="stBaseButton-segmented_controlActive"] p {{font-weight: 600;}}
+/* tab bar: four full-width buttons; the open one is primary */
+.st-key-main_nav {{margin: 12px 0 16px 0;}}
+.st-key-main_nav button {{min-height: 44px;}}
+.st-key-main_nav button p {{font-size: 14px; font-weight: 500;}}
+.st-key-main_nav button[data-testid="stBaseButton-primary"] p {{font-weight: 600;}}
+.st-key-main_nav button[data-testid="stBaseButton-secondary"] {{color: var(--ink-2);}}
+
+/* page head: title with the section counts beside it */
+.rd-head {{display: flex; align-items: center; gap: 28px; flex-wrap: wrap;}}
 
 /* filters and switchers: quiet segmented controls */
 [data-testid="stButtonGroup"] button {{font-size: 13px;}}
@@ -166,8 +166,25 @@ div[role="alert"] p {{font-size: 14px; color: var(--ink-1);}}
 .rd-dup .pair {{display: grid; grid-template-columns: 1fr 1fr; gap: 16px;}}
 .rd-dup .pair .t + .t {{border-left: 1px solid var(--border-hairline); padding-left: 16px;}}
 .rd-dup .t span {{font-family: var(--sans); font-size: 12px; color: var(--ink-3);}}
-.rd-summary {{font-size: 13px; color: var(--ink-2); line-height: 26px;}}
-.rd-summary b {{font-family: var(--mono); font-weight: 500; color: var(--ink-1); float: right;}}
+.rd-summary {{font-size: 14px; color: var(--ink-2); line-height: 20px; display: flex; flex-direction: column; gap: 8px;}}
+.rd-summary div {{display: flex; justify-content: space-between; align-items: center;}}
+.rd-summary b {{font-family: var(--mono); font-size: 12.5px; font-weight: 400; color: var(--ink-1); font-variant-numeric: tabular-nums;}}
+.rd-summary .rd-dot {{width: 8px; height: 8px; margin-right: 8px;}}
+
+/* export: check line, note sheet, side card */
+.rd-check {{display: flex; align-items: center; gap: 8px; font-size: 14px; color: var(--fresh); margin: 4px 0 8px;}}
+.rd-check .rd-dot {{width: 8px; height: 8px; margin: 0; background: var(--fresh);}}
+.rd-sheet {{width: 100%; max-width: 560px; background: var(--bg-panel); border: 1px solid var(--border-hairline); border-radius: 6px;
+           padding: 24px; font-family: var(--serif); font-size: 17px; line-height: 26px; color: var(--ink-1);}}
+.rd-sheet p {{margin: 0; padding: 0;}}
+.rd-sheet .title {{margin-bottom: 24px;}}
+.rd-sheet .head {{font-weight: 600; margin-top: 12px;}}
+.rd-sheet .title + .head {{margin-top: 0;}}
+.rd-sheet .link {{font-family: var(--mono); font-size: 12.5px; line-height: 16px; color: var(--ink-2); margin: 2px 0 12px;
+                 word-break: break-all;}}
+.st-key-card_export {{max-width: 420px;}}
+.rd-cap-rule {{border-top: 1px solid var(--border-hairline); padding-top: 16px; margin: 8px 0 4px; font-size: 12px;
+              line-height: 16px; color: var(--ink-2);}}
 </style>"""
 
 
@@ -247,6 +264,37 @@ def dup_html(score: float, left: str, left_src: str, right: str, right_src: str)
 
 
 def summary_html(counts: dict, mode: str) -> str:
-    rows = "".join(f'<div><i class="rd-dot" style="background:{accent(s, mode)}"></i>{escape(s)}<b>{n}</b></div>'
+    rows = "".join(f'<div><span><i class="rd-dot" style="background:{accent(s, mode)}"></i>{escape(s)}</span><b>{n}</b></div>'
                    for s, n in counts.items())
-    return f'<div class="rd-summary">{rows}<div style="border-top:1px solid var(--border-hairline)">Total<b>{sum(counts.values())}</b></div></div>'
+    return f'<div class="rd-summary">{rows}</div>'
+
+
+def check_html(text: str) -> str:
+    """Quiet pass line: green text with a dot after it, as in the Export mockup."""
+    return f'<div class="rd-check"><span>{escape(text)}</span><i class="rd-dot"></i></div>'
+
+
+def caption_rule_html(text: str) -> str:
+    return f'<p class="rd-cap-rule">{escape(text)}</p>'
+
+
+def note_sheet_html(text: str) -> str:
+    """The exported note as a reading sheet, built from the exact export text.
+
+    render_clean() writes: title, blank line, then per section a heading, headline/link pairs and a
+    blank line. So: first line is the title, a line after a blank is a heading, http(s) lines are links.
+    """
+    out, after_blank = [], False
+    for i, line in enumerate(text.rstrip("\n").split("\n")):
+        if i == 0:
+            out.append(f'<p class="title">{escape(line)}</p>')
+        elif not line.strip():
+            after_blank = True
+        elif after_blank:
+            out.append(f'<p class="head">{escape(line)}</p>')
+            after_blank = False
+        elif line.startswith(("http://", "https://")):
+            out.append(f'<p class="link">{escape(line)}</p>')
+        else:
+            out.append(f'<p class="hl">{escape(line)}</p>')
+    return f'<article class="rd-sheet">{"".join(out)}</article>'
