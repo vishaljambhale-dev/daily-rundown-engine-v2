@@ -98,6 +98,10 @@ button:focus-visible {{outline: 2px solid var(--primary) !important; outline-off
 .st-key-main_nav {{border-bottom: 1px solid var(--border-strong); margin: 8px 0 20px 0;}}
 .st-key-main_nav [data-testid="stHorizontalBlock"] {{gap: 0 !important;}}
 .st-key-main_nav [data-testid="stColumn"], .st-key-main_nav [data-testid="column"] {{padding: 0 !important; min-width: 0;}}
+/* each tab fills its quarter, so the label is centred in it and the underline spans it */
+.st-key-main_nav [data-testid="stElementContainer"], .st-key-main_nav .element-container,
+.st-key-main_nav .stButton {{width: 100% !important; max-width: none !important;}}
+.st-key-main_nav button > div {{width: 100%; justify-content: center;}}
 .st-key-main_nav button, .st-key-main_nav button:hover, .st-key-main_nav button:focus, .st-key-main_nav button:active {{
   width: 100%; min-height: 52px; margin: 0 0 -1px 0; border: 0 !important; border-radius: 0 !important;
   border-bottom: 3px solid transparent !important; background: transparent !important; box-shadow: none !important;}}
@@ -111,7 +115,9 @@ button:focus-visible {{outline: 2px solid var(--primary) !important; outline-off
 .st-key-page_head [data-testid="stMarkdownContainer"] {{margin-bottom: 0;}}
 .st-key-page_head [data-testid="stMarkdownContainer"] > div > :last-child {{margin-bottom: 0;}}
 .rd-head {{display: flex; align-items: center; gap: 28px; flex-wrap: wrap; min-height: 48px;}}
-.st-key-save_draft button {{min-height: 48px; font-size: 15px; font-weight: 600; padding: 0 24px;}}
+.st-key-save_draft, .st-key-save_draft .stButton {{width: 100% !important;}}
+.st-key-save_draft button {{min-height: 48px; padding: 0 24px;}}
+.st-key-save_draft button p {{font-size: 15px !important; font-weight: 600;}}
 
 /* filters and switchers: quiet segmented controls */
 [data-testid="stButtonGroup"] button {{font-size: 13px;}}
