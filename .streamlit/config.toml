@@ -1,28 +1,32 @@
-# Light and dark themes. Users switch between them from the app menu
+# Light and dark themes from DESIGN.md. Users switch from the app menu
 # (top-right ⋮ > Settings > Theme). Default follows the browser setting.
+# Fonts (URL form needs Streamlit 1.50+): IBM Plex Sans (UI), Newsreader (headings), IBM Plex Mono (code and data).
 [theme]
 baseRadius = "6px"
-baseFontSize = 15
+baseFontSize = 14
 showSidebarBorder = true
+font = "'IBM Plex Sans':https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&display=swap, sans-serif"
+headingFont = "Newsreader:https://fonts.googleapis.com/css2?family=Newsreader:opsz,wght@6..72,500;6..72,600&display=swap, serif"
+codeFont = "'IBM Plex Mono':https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&display=swap, monospace"
 
 [theme.light]
-primaryColor = "#1d3b8b"
-backgroundColor = "#f6f7f9"
-secondaryBackgroundColor = "#ffffff"
-textColor = "#14213d"
-borderColor = "#dfe3ea"
+primaryColor = "#1D3B8B"
+backgroundColor = "#F7F5F0"
+secondaryBackgroundColor = "#F0EDE6"
+textColor = "#16181D"
+borderColor = "#E2DED5"
 
 [theme.light.sidebar]
-backgroundColor = "#ffffff"
-secondaryBackgroundColor = "#f6f7f9"
+backgroundColor = "#FFFFFF"
+secondaryBackgroundColor = "#F0EDE6"
 
 [theme.dark]
-primaryColor = "#7aa2ff"
-backgroundColor = "#0e1117"
-secondaryBackgroundColor = "#161b24"
-textColor = "#e6e9ef"
-borderColor = "#2a3140"
+primaryColor = "#8FB0FF"
+backgroundColor = "#0F1115"
+secondaryBackgroundColor = "#1B2028"
+textColor = "#ECEAE5"
+borderColor = "#262B35"
 
 [theme.dark.sidebar]
-backgroundColor = "#131820"
-secondaryBackgroundColor = "#0e1117"
+backgroundColor = "#161A21"
+secondaryBackgroundColor = "#1B2028"
