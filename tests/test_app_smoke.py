@@ -273,6 +273,17 @@ def test_tab_bar_highlights_only_the_open_tab(monkeypatch, tmp_path):
     assert seen == {"Fetch and Add": "secondary", "Review": "secondary", "Order": "primary", "Export": "secondary"}
 
 
+def test_save_draft_with_nothing_added_shows_an_error(monkeypatch, tmp_path):
+    st = run_app(monkeypatch, tmp_path, base_state(nav="Export", candidates=None), pressed={"save_draft"})
+    assert any(n == "error" and "Nothing to save yet" in str(a[0]) for n, a, _ in st.calls)
+    assert not list(tmp_path.rglob("drafts/*"))
+
+
+def test_no_tab_hopping_buttons(monkeypatch, tmp_path):
+    src = (ROOT / "app.py").read_text(encoding="utf-8")
+    assert "Go to Fetch and Add" not in src
+
+
 def test_old_numbered_tab_name_falls_back_to_first_tab(monkeypatch, tmp_path):
     state = base_state(nav="3. Order", candidates=None)
     run_app(monkeypatch, tmp_path, state)
