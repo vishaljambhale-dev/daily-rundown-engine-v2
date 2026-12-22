@@ -94,15 +94,24 @@ button[data-testid="stBaseButton-secondary"]:hover {{border-color: var(--ink-3);
 button:disabled {{color: var(--ink-4) !important;}}
 button:focus-visible {{outline: 2px solid var(--primary) !important; outline-offset: 2px;}}
 
-/* tab bar: four full-width buttons; the open one is primary */
-.st-key-main_nav {{margin: 12px 0 16px 0;}}
-.st-key-main_nav button {{min-height: 44px;}}
-.st-key-main_nav button p {{font-size: 14px; font-weight: 500;}}
-.st-key-main_nav button[data-testid="stBaseButton-primary"] p {{font-weight: 600;}}
-.st-key-main_nav button[data-testid="stBaseButton-secondary"] {{color: var(--ink-2);}}
+/* tab bar: four buttons drawn as full-width underlined tabs; the open one (primary) is highlighted */
+.st-key-main_nav {{border-bottom: 1px solid var(--border-strong); margin: 8px 0 20px 0;}}
+.st-key-main_nav [data-testid="stHorizontalBlock"] {{gap: 0 !important;}}
+.st-key-main_nav [data-testid="stColumn"], .st-key-main_nav [data-testid="column"] {{padding: 0 !important; min-width: 0;}}
+.st-key-main_nav button, .st-key-main_nav button:hover, .st-key-main_nav button:focus, .st-key-main_nav button:active {{
+  width: 100%; min-height: 52px; margin: 0 0 -1px 0; border: 0 !important; border-radius: 0 !important;
+  border-bottom: 3px solid transparent !important; background: transparent !important; box-shadow: none !important;}}
+.st-key-main_nav button p {{font-size: 16px; font-weight: 500; color: var(--ink-2);}}
+.st-key-main_nav button:hover p {{color: var(--ink-1);}}
+.st-key-main_nav button[data-testid="stBaseButton-primary"] {{border-bottom-color: var(--primary) !important;}}
+.st-key-main_nav button[data-testid="stBaseButton-primary"] p {{color: var(--primary) !important; font-weight: 600;}}
+.st-key-main_nav button:focus-visible {{outline: 2px solid var(--primary) !important; outline-offset: -2px;}}
 
-/* page head: title with the section counts beside it */
-.rd-head {{display: flex; align-items: center; gap: 28px; flex-wrap: wrap;}}
+/* page head: title and section counts on the left, Save Draft on the right, one line */
+.st-key-page_head [data-testid="stMarkdownContainer"] {{margin-bottom: 0;}}
+.st-key-page_head [data-testid="stMarkdownContainer"] > div > :last-child {{margin-bottom: 0;}}
+.rd-head {{display: flex; align-items: center; gap: 28px; flex-wrap: wrap; min-height: 48px;}}
+.st-key-save_draft button {{min-height: 48px; font-size: 15px; font-weight: 600; padding: 0 24px;}}
 
 /* filters and switchers: quiet segmented controls */
 [data-testid="stButtonGroup"] button {{font-size: 13px;}}
