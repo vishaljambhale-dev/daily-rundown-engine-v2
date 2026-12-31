@@ -58,7 +58,7 @@ class _Anything:
         return lambda *a, **k: {"kind": name, "args": a, "kwargs": k}
 
 
-def make_streamlit(state, pressed=()):
+def make_streamlit(state, pressed=(), editor_hook=None):
     st = types.ModuleType("streamlit")
     st.session_state = state
     st.secrets = {}
@@ -139,7 +139,8 @@ def make_streamlit(state, pressed=()):
 
     def data_editor(df, *a, **k):
         st.calls.append(("data_editor", (df,), k))
-        return df.copy()
+        out = df.copy()
+        return editor_hook(out, k.get("key", "")) if editor_hook else out
     st.data_editor = data_editor
 
     def rerun():
@@ -156,8 +157,8 @@ def make_streamlit(state, pressed=()):
     return st, {"streamlit": st, "streamlit.components": comps, "streamlit.components.v1": v1}
 
 
-def run_app(monkeypatch, tmp_path, state, pressed=()):
-    st, mods = make_streamlit(state, pressed)
+def run_app(monkeypatch, tmp_path, state, pressed=(), editor_hook=None):
+    st, mods = make_streamlit(state, pressed, editor_hook)
     for name, mod in mods.items():
         monkeypatch.setitem(sys.modules, name, mod)
     monkeypatch.chdir(tmp_path)                 # LocalStore writes to ./.local_data here
@@ -298,3 +299,52 @@ def test_keep_left_excludes_the_other_headline(monkeypatch, tmp_path):
     state = base_state(nav=TABS[1], rundown_items=[a, b], candidates=None)
     run_app(monkeypatch, tmp_path, state, pressed={f"dupL_{a.id}_{b.id}", f"dupL_{b.id}_{a.id}"})
     assert a.include and not b.include
+
+
+def _eco_items():
+    from core.models import Item
+    return [Item(f"https://example.com/{n}", h, f"https://tinyurl.com/o{n}", section="ECO", tier="macro_data", position=n)
+            for n, h in enumerate(["CPI eases in November", "WPI eases to 1.9%", "Trade deficit hits record"], 1)]
+
+
+def test_order_move_applies_after_the_list_reloads(monkeypatch, tmp_path):
+    """The bug: after a reload the drag list restarted its counter, so the next moves were ignored."""
+    import core.order_widget as ow
+    a, b, c = _eco_items()
+    sent = {"nonce": "lr2k1-1-abc123", "order": [c.id, a.id, b.id],
+            "tiers": {a.id: "macro_data", b.id: "macro_data", c.id: "macro_data"}, "selected": c.id}
+    monkeypatch.setattr(ow, "_component", lambda **kw: sent)
+    state = base_state(nav="Order", rundown_items=[a, b, c], candidates=None,
+                       order_nonce={"order_ECO_0": "lr2k0-5-zzz999"})     # an earlier change, before the reload
+    run_app(monkeypatch, tmp_path, state)
+    assert (c.position, a.position, b.position) == (1, 2, 3)
+    assert state["order_nonce"]["order_ECO_0"] == sent["nonce"]
+
+
+def test_order_same_change_is_not_applied_twice_or_to_other_headlines(monkeypatch, tmp_path):
+    import core.order_widget as ow
+    a, b, c = _eco_items()
+    stale = {"nonce": "t-1", "order": [c.id, a.id, b.id], "tiers": {}, "selected": None}
+    monkeypatch.setattr(ow, "_component", lambda **kw: stale)
+    state = base_state(nav="Order", rundown_items=[a, b, c], candidates=None, order_nonce={"order_ECO_0": "t-1"})
+    run_app(monkeypatch, tmp_path, state)
+    assert (a.position, b.position, c.position) == (1, 2, 3)          # already applied: ignored
+    wrong = {"nonce": "t-2", "order": [c.id, a.id], "tiers": {}, "selected": None}   # not this section's list
+    monkeypatch.setattr(ow, "_component", lambda **kw: wrong)
+    run_app(monkeypatch, tmp_path, state)
+    assert (a.position, b.position, c.position) == (1, 2, 3)
+
+
+def test_review_section_boxes_work_like_radio_buttons(monkeypatch, tmp_path):
+    a, b, c = _eco_items()
+    def tick_int_on_first_row(df, key):
+        if key.startswith("review_"):
+            df.loc[a.id, "INT"] = True                 # one click; ECO is still ticked in that row
+            df.loc[b.id, "ECO"] = False                # unticking alone is undone
+        return df
+    state = base_state(nav="Review", rundown_items=[a, b, c], candidates=None, review_filter="All")
+    st = run_app(monkeypatch, tmp_path, state, editor_hook=tick_int_on_first_row)
+    assert a.section == "INT" and b.section == "ECO" and c.section == "ECO"
+    df = [a_[0] for n, a_, _ in st.calls if n == "data_editor"][0]
+    assert {"ECO", "INT", "IND", "QUA"} <= set(df.columns) and "section" not in df.columns
+    assert df.columns.get_loc("QUA") < df.columns.get_loc("headline")   # boxes sit before the headline
