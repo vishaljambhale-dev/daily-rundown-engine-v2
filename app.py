@@ -760,16 +760,18 @@ if active == TABS[1]:
                            else "No headlines match this filter.")
             else:
                 df = pd.DataFrame([{
-                    "id": it.id, "include": it.include, "section": it.section, "tier": it.tier,
-                    "headline": it.headline, "F&O": it.fno_symbol, "flags": ", ".join(it.flags),
+                    "id": it.id, "include": it.include, **{s: it.section == s for s in SECTIONS},
+                    "headline": it.headline, "tier": it.tier, "F&O": it.fno_symbol, "flags": ", ".join(it.flags),
                     "conf": round(100 * it.confidence), "short_url": it.short_url, "source_url": it.source_url,
                 } for it in view]).set_index("id")
                 edited = st.data_editor(
-                    df, key=f"review_{ss.ver}_{filt}", height=min(560, 40 + 35 * len(df)),
+                    # Full height, no inner scroll: after each change the page keeps its scroll position.
+                    df, key=f"review_{ss.ver}_{filt}", height=40 + 35 * len(df),
                     disabled=["flags", "conf", "short_url", "source_url"],
                     column_config={
                         "include": st.column_config.CheckboxColumn("Include", width="small"),
-                        "section": st.column_config.SelectboxColumn("Section", options=SECTIONS + [UNCATEGORIZED], required=True),
+                        **{s: st.column_config.CheckboxColumn(s, width="small", help=f"Tick to move this headline to {s}.")
+                           for s in SECTIONS},
                         "tier": st.column_config.SelectboxColumn("Tier", options=ALL_TIERS, required=True),
                         "headline": st.column_config.TextColumn("Headline", width="large"),
                         "F&O": st.column_config.TextColumn("F&O", width="small"),
@@ -784,10 +786,16 @@ if active == TABS[1]:
                     it, orig = by_id[iid], df.loc[iid]
                     if bool(row["include"]) != bool(orig["include"]):
                         it.include, changed = bool(row["include"]), True
-                    if row["section"] != orig["section"]:
-                        it.section, it.position, changed = row["section"], 10**6, True   # goes to the end
-                        if it.tier not in tiers_for(CFG, it.section):
-                            it.tier = "other"
+                    # Section boxes act like radio buttons: the box you tick wins; unticking alone is undone.
+                    ticked = [s for s in SECTIONS if bool(row[s])]
+                    was = [s for s in SECTIONS if bool(orig[s])]
+                    if ticked != was:
+                        new_sec = next((s for s in ticked if s not in was), None)
+                        changed = True                       # redraw either way, so one box shows ticked
+                        if new_sec:
+                            it.section, it.position = new_sec, 10**6   # goes to the end of its tier group
+                            if it.tier not in tiers_for(CFG, it.section):
+                                it.tier = "other"
                     if row["tier"] != orig["tier"]:
                         it.tier, changed = (row["tier"] if row["tier"] in tiers_for(CFG, it.section) else "other"), True
                     head = (row["headline"] or "").strip()
@@ -847,7 +855,7 @@ if active == TABS[2]:
                     rows=[{"id": it.id, "text": it.headline or it.source_url, "fno": it.fno_symbol, "tier": it.tier}
                           for it in sec_items],
                     tiers=[{"key": t, "label": tier_label(CFG, t)} for t in tier_keys],
-                    selected=ss.order_sel, max_height=560, key=key)
+                    selected=ss.order_sel, max_height=40 + 27 * len(sec_items) + 24 * len(tier_keys), key=key)
             except Exception as exc:   # never lose the rundown over the drag list: fall back to numbers
                 val = None
                 st.warning("The drag-and-drop list could not load, so positions are shown as numbers instead. "
@@ -868,7 +876,10 @@ if active == TABS[2]:
                         by_id[iid].position, by_id[iid].tier = pos, fb_edit.loc[iid, "tier"]
                     bump()
                     st.rerun()
-            if val and val.get("nonce", 0) > ss.order_nonce.get(key, 0):
+            # Each change carries a unique id; apply it once, and only if it lists exactly this section's
+            # headlines (a stale value from before the list reloaded is ignored instead of misapplied).
+            if (val and val.get("nonce") and val["nonce"] != ss.order_nonce.get(key)
+                    and sorted(val.get("order", [])) == sorted(it.id for it in sec_items)):
                 ss.order_nonce[key] = val["nonce"]
                 for pos, iid in enumerate(val["order"], 1):
                     if iid in by_id:
