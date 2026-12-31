@@ -125,8 +125,10 @@ Build each rundown in v2 and compare it with what you would have sent.
    - **Add links by hand** takes Telegram picks or TabCopy output.
    - Links that are blocked or paywalled get the `action_required` flag. Type their headline on the Review tab.
 3. **Review:** opens on **Needs Attention** (missing headlines, possible duplicates, low confidence,
-   uncategorised), pinned to the top. Switch to **All** for every headline. Fix sections, headlines and F&O tags;
-   untick anything you are dropping.
+   uncategorised), pinned to the top. Switch to **All** for every headline. Change a section with one click on its
+   **ECO / INT / IND / QUA** box; the boxes work like radio buttons, so the old tick clears. Fix headlines and
+   F&O tags; untick **Include** for anything you are dropping. The table shows every row at once, so the page
+   keeps its place after each change.
    - **Possible Duplicates:** **Keep Left** or **Keep Right** unticks Include on the other headline (nothing is
      deleted); **Keep Both** stops flagging that pair.
    - The classifier's section is a suggestion. `low_confidence` flags the ones worth a second look.
@@ -134,7 +136,8 @@ Build each rundown in v2 and compare it with what you would have sent.
 4. **Order:** the standard order is applied automatically. Pick a section, then drag a headline by its ⋮⋮ handle
    or use the arrows (⤒ ⤓ move to the top or bottom of its tier group; ↑ ↓ step one place and cross into the next
    group at its edge). Click a headline to move it to a position number, another section or another tier.
-   The preview shows the section exactly as it will export.
+   The whole section is shown at once in compact rows (about 20 headlines in 700px), so you can judge each
+   headline against the rest. The preview shows the section exactly as it will export.
 5. **Save Draft** (top right) whenever you stop. It shows an error if nothing has been added yet. A colleague can then open the same date and click **Load saved version**.
 6. **Export:** all checks must pass. Then copy the text into the Apps Script as today.
    - Click **Finalise and save** to record the day in past rundowns (`history.csv`) and `review_log.csv`.
